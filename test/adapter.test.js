@@ -3042,3 +3042,56 @@ test('retroactive correction accepts an invoice total', async () => {
     assert.equal(writes['vehicles.v1.energy.editSessionCost'], 0);
     assert.equal(writes['vehicles.v1.energy.sessionCost'], 25.9);
 });
+
+test('history heal rebuilds tariff shares and fills empty session states', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-heal-'));
+    const E = require('../lib/energy');
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = {};
+    const history = await adapter.ensureEnergyHistory();
+    E.addDayEntry(history.days, '2030-01-15', { kwh: 90.427, cost: 27.13, lossKwh: 22.427 });
+    history.sessions = [
+        {
+            vin: 'V1',
+            startTime: '2030-01-15T16:30:00.000Z',
+            endTime: '2030-01-15T16:35:00.000Z',
+            kwh: 25.654,
+            cost: 7.696,
+            tariff: 'default',
+            pricePerKwh: 0.3,
+            lossKwh: 14.654,
+        },
+        {
+            vin: 'V1',
+            startTime: '2030-01-15T16:35:00.000Z',
+            endTime: '2030-01-15T16:40:00.000Z',
+            kwh: 64.773,
+            cost: 19.434,
+            tariff: 'default',
+            pricePerKwh: 0.3,
+            lossKwh: 7.773,
+        },
+    ];
+    await adapter.persistEnergyHistory();
+    // Legacy states: empty session detail, no tariff shares.
+    await adapter.setObjectNotExistsAsync('vehicles.v1.energy.lastSession', { type: 'state', common: {}, native: {} });
+    await adapter.setStateChangedAsync('vehicles.v1.energy.lastSession', '{}', true);
+    await adapter.healHistoryConsistency('vehicles.v1', E);
+    const after = JSON.parse((await adapter.getStateAsync('vehicles.v1.energy.lastSession')).val);
+    assert.equal(after.kwh, 64.773);
+    assert.equal(
+        await adapter.getStateAsync('vehicles.v1.energy.lastSession').then(s => JSON.parse(s.val).cost),
+        19.434,
+    );
+    assert.equal((await adapter.getStateAsync('vehicles.v1.energy.sessionKwh')).val, 64.773);
+    const reloaded = await adapter.ensureEnergyHistory();
+    assert.deepEqual(reloaded.days['2030-01-15'].tariffs, { default: { kwh: 90.427, cost: 27.13 } });
+    // Second run is a no-op (already consistent).
+    await adapter.setStateChangedAsync('vehicles.v1.energy.sessionKwh', 1, true);
+    await adapter.healHistoryConsistency('vehicles.v1', E);
+    assert.equal((await adapter.getStateAsync('vehicles.v1.energy.sessionKwh')).val, 1);
+});
