@@ -3125,3 +3125,48 @@ test('html table states follow list states', async () => {
     assert.ok(writes['vehicles.v1.energy.sessionsHtml'].includes('<table>'));
     assert.ok(writes['vehicles.v1.energy.sessionsHtml'].includes(String(writes['vehicles.v1.energy.sessionKwh'])));
 });
+
+test('logbook lists are newest-first, legacy order migrates on restore', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-order-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100 };
+    const car = (odo, speed, level) => ({
+        vin: 'VORD',
+        name: 'Car',
+        odometerKm: odo,
+        currentSpeed: speed,
+        batteryLevel: level,
+        engineStatus: 'engine-off',
+        latitude: 51.3,
+        longitude: 12.38,
+    });
+    await adapter.trackOwnTrips([car(100, 0, 80)]);
+    await adapter.trackOwnTrips([car(102, 30, 80)]);
+    await adapter.trackOwnTrips([car(104, 30, 79)]);
+    await adapter.trackOwnTrips([car(104, 0, 79)]);
+    await adapter.trackOwnTrips([car(104, 0, 79)]);
+    await adapter.trackOwnTrips([car(104, 0, 79)]);
+    await adapter.trackOwnTrips([car(104, 0, 79)]);
+    await adapter.trackOwnTrips([car(110, 30, 78)]);
+    await adapter.trackOwnTrips([car(116, 30, 77)]);
+    await adapter.trackOwnTrips([car(116, 0, 77)]);
+    await adapter.trackOwnTrips([car(116, 0, 77)]);
+    await adapter.trackOwnTrips([car(116, 0, 77)]);
+    const list = JSON.parse(adapter._states.get('vehicles.vord.trips.ownList').val);
+    assert.equal(list.length, 2);
+    assert.ok(new Date(list[0].startTime) > new Date(list[1].startTime), 'newest first');
+    assert.equal(list[0].distanceKm, 6);
+    assert.equal(list[1].distanceKm, 2);
+    // Fresh instance restores the same order.
+    const second = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    second.getAdapterDataBaseDir = () => tmp;
+    second.config = { batteryCapacityKwh: 100 };
+    await second.trackOwnTrips([car(116, 0, 77)]);
+    const restored = JSON.parse(second._states.get('vehicles.vord.trips.ownList').val);
+    assert.equal(restored.length, 2);
+    assert.ok(new Date(restored[0].startTime) > new Date(restored[1].startTime), 'order survives restart');
+});

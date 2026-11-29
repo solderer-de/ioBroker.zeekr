@@ -144,8 +144,8 @@ test('tariff shares accumulate and sum per month', () => {
 
 test('html tables escape and cap at 10 rows', () => {
     const trips = Array.from({ length: 12 }, (_, i) => ({
-        startTime: `2026-11-${String(i + 1).padStart(2, '0')}T10:00:00.000Z`,
-        distanceKm: 100 + i,
+        startTime: `2026-11-${String(12 - i).padStart(2, '0')}T10:00:00.000Z`,
+        distanceKm: 111 - i,
         durationMin: 10,
         consumptionKwh100km: 20,
         cost: 1,
@@ -181,4 +181,22 @@ test('power while driving is excluded from integration', () => {
     // Missing speed (old samples) fails open.
     const legacy = [0, 1].map(i => ({ ts: t0 + i * 600000, chargePowerKw: 11, batteryLevelPct: 50 }));
     assert.ok(Math.abs(E.integrateSession(legacy).energyKwh - 11 / 6) < 1e-9);
+});
+
+test('newestFirst sorts by startTime descending', () => {
+    const asc = [
+        { startTime: '2026-11-05T10:00:00.000Z', kwh: 1 },
+        { startTime: '2026-11-08T10:00:00.000Z', kwh: 3 },
+        { startTime: '2026-11-18T10:00:00.000Z', kwh: 2 },
+    ];
+    const sorted = E.newestFirst(asc);
+    assert.deepEqual(
+        sorted.map(s => s.kwh),
+        [2, 3, 1],
+    );
+    assert.deepEqual(
+        asc.map(s => s.kwh),
+        [1, 3, 2],
+        'input untouched',
+    );
 });

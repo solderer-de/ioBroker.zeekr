@@ -213,7 +213,7 @@ Polling is adaptive: driving vehicles use `drivePollingInterval` (default 30s, m
 The API journey log is owner-only, so the adapter keeps its own logbook from poll data (`trips.own*`) — independent of `trips.*`:
 
 - Trip start on movement (`currentSpeed > 0`, running engine, or odometer jump ≥ 0.1 km); trip end after 3 parked polls. Engine-on idle without distance (< 0.2 km) is discarded, not logged.
-- `trips.ownList` (last 20), `trips.ownCount`, last-trip distance/start/end/duration/avg speed/consumption/energy/cost, `trips.ownMonthKm`/`trips.ownMonthCount`/`trips.ownMonthUsedKwh`/`trips.ownMonthCost`, month consumption and cost per 100 km. Survives restarts (instance data dir).
+- `trips.ownList` (last 20, newest first), `trips.ownCount`, last-trip distance/start/end/duration/avg speed/consumption/energy/cost, `trips.ownMonthKm`/`trips.ownMonthCount`/`trips.ownMonthUsedKwh`/`trips.ownMonthCost`, month consumption and cost per 100 km. Survives restarts (instance data dir).
 - No coordinates by default; enable `storeTripPositions` to also store rounded start/end positions.
 - Consumption/energy come from SoC delta × `batteryCapacityKwh` — set your real **net** capacity, otherwise energy figures are wrong. Reference (usable kWh per openzeekr energy profiles): 7GT AWD/RWD 100, 7GT RWD 75, 7X 100, 001 RWD/AWD/FR 100, 009 116/140, X 66 (default 100 fits 7GT AWD, 7X and 001).
 
@@ -223,7 +223,7 @@ All display values are plain states — no VIS widgets are shipped (the adapter 
 
 - **Today/week at a glance:** `energy.todayKwh`/`todayCost`/`todayLossKwh`, `energy.weekKwh`/`weekCost`, `trips.ownTodayKm`/`ownTodayCount`, `trips.ownWeekKm`. Single numbers, ideal for info widgets or ECharts bars.
 - **Month:** `energy.monthKwh`/`monthCost`/`monthLossKwh`, `trips.ownMonthKm`/`ownMonthCount`/`ownMonthUsedKwh`/`ownMonthCost`, `trips.ownMonthConsumptionKwh100km`, `trips.ownMonthCostPer100km`.
-- **Tables:** `trips.ownList` and `energy.sessionsList` are JSON arrays (last 20) for table widgets (e.g. vis-inventwo table, Jarvis, or ECharts dataset). Trip entries carry start/end, distance, duration, energy, consumption and cost; sessions carry kWh, cost, tariff and price. `energy.monthByTariff` gives the current month per provider as JSON object. No extra adapter needed: `energy.sessionsHtml` and `trips.ownHtml` carry the same lists pre-rendered as HTML tables (last 10, newest first).
+- **Tables:** `trips.ownList` and `energy.sessionsList` are JSON arrays (last 20, newest first) for table widgets (e.g. vis-inventwo table, Jarvis, or ECharts dataset). Trip entries carry start/end, distance, duration, energy, consumption and cost; sessions carry kWh, cost, tariff and price. `energy.monthByTariff` gives the current month per provider as JSON object. No extra adapter needed: `energy.sessionsHtml` and `trips.ownHtml` carry the same lists pre-rendered as HTML tables (last 10, newest first).
 - **History:** log `status.batteryLevel`, `all.chargePower`, `status.isCharging`, `status.pluggedIn` (already history-enabled on typical installs) for charge curves; `status.batterySoh` appears once the API delivers a plausible value (0 = unsupported, shown as empty).
 - **CSV export:** the APK page (“6. Download logbook CSV”) downloads `zeekr-trips.csv` + `zeekr-sessions.csv` for spreadsheets — same content as the JSON lists, semicolon-separated.
 
