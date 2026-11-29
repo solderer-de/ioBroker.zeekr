@@ -261,7 +261,7 @@ Corrections after the fact (the normal case on the road — ioBroker isn't avail
 
 `energy.monthByTariff` breaks the current month down per tariff/provider (`{"EnBW": {"kWh": …, "cost": …}}`) — the roaming overview without spreadsheet.
 
-Robustness rules: a session settles only after two consecutive idle polls (grace against single stale polls splitting one charge into fragments) and only while plugged in — SoC jumps without a cable never become sessions. Fragments less than 15 minutes apart merge back into one session record (totals stay exact). Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
+Robustness rules: a session settles only after two consecutive idle polls (grace against single stale polls splitting one charge into fragments) and only while plugged in — SoC jumps without a cable never become sessions. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values). Fragments less than 15 minutes apart merge back into one session record (totals stay exact). Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
 
 `isHome` reflects the configured home zone. With `smartChargeEnabled` and a departure time, the adapter starts/pauses charging via `RCS` so the car charges in the cheapest matching window before departure (`smartCharge.state` shows `charge`/`wait`/`idle`).
 

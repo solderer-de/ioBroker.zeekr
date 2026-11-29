@@ -159,3 +159,26 @@ test('html tables escape and cap at 10 rows', () => {
     assert.ok(sess.includes('A&lt;B'), sess);
     assert.ok(sess.includes('<table>'), sess);
 });
+
+test('power while driving is excluded from integration', () => {
+    const t0 = Date.UTC(2026, 0, 1, 10, 0);
+    const driving = [0, 1, 2, 3].map(i => ({
+        ts: t0 + i * 600000,
+        chargePowerKw: 60,
+        batteryLevelPct: 50,
+        speedKmh: i === 2 ? 60 : 0,
+    }));
+    // Intervals touching the moving poll are skipped: only 10 of 30 min integrate.
+    const res = E.integrateSession(driving);
+    assert.equal(res.energyKwh, 10);
+    const parked = [0, 1, 2].map(i => ({
+        ts: t0 + i * 600000,
+        chargePowerKw: 50,
+        batteryLevelPct: 50,
+        speedKmh: 0,
+    }));
+    assert.ok(Math.abs(E.integrateSession(parked).energyKwh - 50 / 3) < 1e-9);
+    // Missing speed (old samples) fails open.
+    const legacy = [0, 1].map(i => ({ ts: t0 + i * 600000, chargePowerKw: 11, batteryLevelPct: 50 }));
+    assert.ok(Math.abs(E.integrateSession(legacy).energyKwh - 11 / 6) < 1e-9);
+});
