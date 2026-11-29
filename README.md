@@ -223,9 +223,18 @@ All display values are plain states — no VIS widgets are shipped (the adapter 
 
 - **Today/week at a glance:** `energy.todayKwh`/`todayCost`/`todayLossKwh`, `energy.weekKwh`/`weekCost`, `trips.ownTodayKm`/`ownTodayCount`, `trips.ownWeekKm`. Single numbers, ideal for info widgets or ECharts bars.
 - **Month:** `energy.monthKwh`/`monthCost`/`monthLossKwh`, `trips.ownMonthKm`/`ownMonthCount`/`ownMonthUsedKwh`/`ownMonthCost`, `trips.ownMonthConsumptionKwh100km`, `trips.ownMonthCostPer100km`.
-- **Tables:** `trips.ownList` and `energy.sessionsList` are JSON arrays (last 20) for table widgets (e.g. vis-inventwo table, Jarvis, or ECharts dataset). Trip entries carry start/end, distance, duration, energy, consumption and cost; sessions carry kWh, cost, tariff and price. `energy.monthByTariff` gives the current month per provider as JSON object.
+- **Tables:** `trips.ownList` and `energy.sessionsList` are JSON arrays (last 20) for table widgets (e.g. vis-inventwo table, Jarvis, or ECharts dataset). Trip entries carry start/end, distance, duration, energy, consumption and cost; sessions carry kWh, cost, tariff and price. `energy.monthByTariff` gives the current month per provider as JSON object. No extra adapter needed: `energy.sessionsHtml` and `trips.ownHtml` carry the same lists pre-rendered as HTML tables (last 10, newest first).
 - **History:** log `status.batteryLevel`, `all.chargePower`, `status.isCharging`, `status.pluggedIn` (already history-enabled on typical installs) for charge curves; `status.batterySoh` appears once the API delivers a plausible value (0 = unsupported, shown as empty).
 - **CSV export:** the APK page (“6. Download logbook CSV”) downloads `zeekr-trips.csv` + `zeekr-sessions.csv` for spreadsheets — same content as the JSON lists, semicolon-separated.
+
+### VIS recipe (no extra adapters needed)
+
+Minimal dashboard with stock VIS widgets (`<id>` = device path, e.g. `zeekr.0.vehicles.<vin>`):
+
+1. Numbers: `basic - Number` widgets bound to `<id>.energy.monthKwh` (unit kWh), `<id>.energy.monthCost` (€), `<id>.trips.ownMonthKm`, `<id>.trips.lastOwnDistanceKm`, `<id>.status.batteryLevel`, `<id>.status.rangeKm`.
+2. Tables: `basic - String (unescaped)` widgets bound to `<id>.energy.sessionsHtml` and `<id>.trips.ownHtml` — pre-rendered, update on every settle. For sortable/filterable tables use `vis-inventwo - JSON table` on `energy.sessionsList` / `trips.ownList` instead.
+3. Corrections: `basic - Input` widgets (write) bound to `<id>.energy.editSessionPrice` / `editSessionKwh` / `editSessionCost` / `editSessionTariff` — set values after the invoice arrives; the adapter applies them on the next poll and resets the inputs.
+4. Geo: `basic - ValueList HTML style` or map widget on `<id>.zones.currentZone`, numbers for `status.latitude` / `status.longitude`.
 
 ## Energy, costs and smart charging
 

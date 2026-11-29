@@ -141,3 +141,21 @@ test('tariff shares accumulate and sum per month', () => {
     assert.deepEqual(month, { EnBW: { kwh: 22.5, cost: 17.89 }, Ionity: { kwh: 10, cost: 7.9 } });
     assert.deepEqual(E.sumTariffs({}, ['2026-11-18']), {});
 });
+
+test('html tables escape and cap at 10 rows', () => {
+    const trips = Array.from({ length: 12 }, (_, i) => ({
+        startTime: `2026-11-${String(i + 1).padStart(2, '0')}T10:00:00.000Z`,
+        distanceKm: 100 + i,
+        durationMin: 10,
+        consumptionKwh100km: 20,
+        cost: 1,
+    }));
+    const html = E.tripsToHtml(trips);
+    assert.equal((html.match(/<tr><td>/g) || []).length, 10);
+    // Newest first (111), oldest two cut off (no 100/101).
+    assert.ok(html.includes('>111<'), html.slice(0, 300));
+    assert.ok(!html.includes('>100<') && !html.includes('>101<'));
+    const sess = E.sessionsToHtml([{ startTime: '2026-11-18T16:30:00.000Z', kwh: 1, cost: 2, tariff: 'A<B' }]);
+    assert.ok(sess.includes('A&lt;B'), sess);
+    assert.ok(sess.includes('<table>'), sess);
+});

@@ -3095,3 +3095,33 @@ test('history heal rebuilds tariff shares and fills empty session states', async
     await adapter.healHistoryConsistency('vehicles.v1', E);
     assert.equal((await adapter.getStateAsync('vehicles.v1.energy.sessionKwh')).val, 1);
 });
+
+test('html table states follow list states', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-html-'));
+    const E = require('../lib/energy');
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = {};
+    adapter.setObjectNotExistsAsync = async () => {};
+    const writes = {};
+    adapter.setStateChangedAsync = async (id, val) => {
+        writes[id] = val;
+    };
+    adapter.getStateAsync = async () => null;
+    const t0 = Date.now() - 3600000;
+    const samples = [0, 1].map(i => ({ ts: t0 + i * 1800000, chargePowerKw: 11, batteryLevelPct: 50 + i * 5 }));
+    await adapter.settleChargeSession('vehicles.v1', 'V1', samples, {
+        energy: E,
+        tariffs: [],
+        defaultPrice: 0.3,
+        capacityKwh: 100,
+        efficiencyPct: 88,
+        lat: 0,
+        lon: 0,
+    });
+    assert.ok(writes['vehicles.v1.energy.sessionsHtml'].includes('<table>'));
+    assert.ok(writes['vehicles.v1.energy.sessionsHtml'].includes(String(writes['vehicles.v1.energy.sessionKwh'])));
+});
