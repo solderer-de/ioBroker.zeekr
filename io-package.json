@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "zeekr",
-    "version": "0.1.83",
+    "version": "0.1.84",
     "titleLang": {
       "en": "Zeekr",
       "de": "Zeekr",
@@ -74,6 +74,19 @@
       }
     ],
     "news": {
+      "0.1.84": {
+        "en": "Public charging package: metered kWh, retroactive invoice correction, month cost by provider; logbook newest-first; pre-rendered VIS tables; charge integration ignores moving power; requires fixed upstream library.",
+        "de": "Öffentliches Laden: geeichte kWh, nachträgliche Rechnungskorrektur, Monatskosten je Anbieter; Fahrtenbuch neueste zuerst; fertige VIS-Tabellen; Ladeintegration ignoriert Fahrleistung; braucht gefixte Upstream-Lib.",
+        "ru": "Публичная зарядка: поверенные кВт·ч, исправления по счетам задним числом, месяц по провайдерам; журнал от новых; готовые VIS-таблицы; интеграция игнорирует мощность в движении.",
+        "pt": "Carga pública: kWh medidos, correção retroativa por fatura, mês por fornecedor; diário do mais recente; tabelas VIS prontas; integração ignora potência em movimento.",
+        "nl": "Openbaar laden: gemeten kWh, correctie achteraf per factuur, maand per aanbieder; logboek nieuwste eerst; kant-en-klare VIS-tabellen; integratie negeert rijvermogen.",
+        "fr": "Charge publique : kWh mesurés, correction rétroactive par facture, mois par fournisseur ; journal du plus récent ; tableaux VIS prêts ; l'intégration ignore la puissance en roulant.",
+        "it": "Ricarica pubblica: kWh misurati, correzione retroattiva da fattura, mese per fornitore; diario dal più recente; tabelle VIS pronte; l'integrazione ignora la potenza in marcia.",
+        "es": "Carga pública: kWh medidos, corrección retroactiva por factura, mes por proveedor; diario de lo más reciente; tablas VIS listas; la integración ignora potencia en marcha.",
+        "pl": "Ładowanie publiczne: zmierzone kWh, korekta wsteczna z faktury, miesiąc wg dostawców; dziennik od najnowszych; gotowe tabele VIS; całkowanie ignoruje moc w trasie.",
+        "uk": "Публічна зарядка: виміряні кВт·год, заднє коригування за рахунком, місяць за провайдерами; журнал від найновіших; готові VIS-таблиці; інтегрування ігнорує потужність у русі.",
+        "zh-cn": "公共充电：计量电量、按发票追溯修正、按运营商月度汇总；行程由新到旧；预渲染VIS表格；行驶功率不计入充电积分。"
+      },
       "0.1.83": {
         "en": "Month totals also heal when day history already holds charges but month states read 0 (update path).",
         "de": "Monatssummen heilen auch, wenn die Tageshistorie bereits Ladevorgänge enthält, die Monats-States aber 0 zeigen (Update-Pfad).",
@@ -151,19 +164,6 @@
         "pl": "Własny dziennik: praca na postoju bez dystansu to nie trasa (wymagane 0,2 km).",
         "uk": "Власний журнал: робота на холостому без дистанції більше не пишеться як поїздка (потрібно 0,2 км).",
         "zh-cn": "自有行程记录：无里程的怠速不再记为行程（行程需满0.2公里）。"
-      },
-      "0.1.77": {
-        "en": "Own trip logbook (works with shared accounts): trips from speed/odometer with restart-proof storage, monthly distance, optional position storage; faster polling while driving with hysteresis.",
-        "de": "Eigenes Fahrtenbuch (geht auch mit Zweit-Account): Fahrten aus Speed/Kilometerstand, neustartsicher, Monatskilometer, optionale Positionsspeicherung; schnelleres Polling während der Fahrt mit Hysterese.",
-        "ru": "Собственный журнал поездок (работает со второй учёткой): поездки по скорости/пробегу, защита от перезапусков, км за месяц, опциональные координаты; быстрый опрос в движении.",
-        "pt": "Diário de bordo próprio (funciona com conta partilhada): viagens por velocidade/odómetro, à prova de reinícios, km mensais, posições opcionais; polling rápido a conduzir.",
-        "nl": "Eigen rittenlog (werkt met gedeeld account): ritten uit snelheid/kilometerstand, herstartbestendig, maandkilometers, optionele posities; sneller pollen tijdens rijden.",
-        "fr": "Journal de bord propre (compte partagé OK) : trajets via vitesse/compteur, persistants, km mensuels, positions optionnelles ; polling rapide en conduite.",
-        "it": "Diario di bordo proprio (ok con account condiviso): viaggi da velocità/contachilometri, persistenti, km mensili, posizioni opzionali; polling veloce in guida.",
-        "es": "Diario propio (vale con cuenta compartida): viajes por velocidad/odómetro, persistentes, km mensuales, posiciones opcionales; sondeo rápido conduciendo.",
-        "pl": "Własny dziennik tras (działa ze współdzielonym kontem): trasy z prędkości/licznika, odporne na restarty, km miesięczne, opcjonalne pozycje; szybkie odpytywanie w trasie.",
-        "uk": "Власний журнал поїздок (працює зі спільним акаунтом): поїздки зі швидкості/пробігу, переживають перезапуски, км за місяць, опційні координати; швидке опитування в русі.",
-        "zh-cn": "自有行程记录（共享账号可用）：根据速度/里程识别行程，重启不丢失，月里程，可选位置存储；行驶中加快轮询。"
       }
     }
   },

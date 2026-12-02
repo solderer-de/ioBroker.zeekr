@@ -384,6 +384,10 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 
 ## Changelog
 
+### 0.1.84
+
+- Public charging package: metered kWh override, retroactive invoice correction (kWh/price/total), month cost by provider; logbook newest-first with migration; pre-rendered VIS tables plus recipe; charge integration ignores power while driving; history self-heal; requires zeekr-ev-api 0.1.16 (gateway fingerprint fix)
+
 ### 0.1.83
 
 - Month totals also heal when day history already holds charges but month states read 0 (update path from versions with per-poll resets)
