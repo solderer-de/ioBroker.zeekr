@@ -114,6 +114,32 @@ def _bootstrap_venv_pip(python_exe):
         raise RuntimeError(f'pip bootstrap failed (exit {done.returncode}): {tail}')
 
 
+def _patch_api_fingerprints() -> bool:
+    """Replace the library's emulator fingerprint with a real-app one.
+
+    Zeekr gateway deny-list (~Dec 2026, upstream Fryyyyy/zeekr_ev_api#48):
+    checkUserV2 fails with code 1001 when the request carries the
+    library's hardcoded emulator user-agent/device-name. DonnySus verified
+    against the live EU endpoint that the real EU com.zeekr.overseas app
+    fingerprint is accepted. Patched at runtime so the pinned library stays
+    untouched; remove once upstream ships the fix (then also bump
+    requirements.txt).
+    """
+    try:
+        from zeekr_ev_api import const as api_const  # type: ignore
+    except ImportError:
+        return False
+    headers = getattr(api_const, 'DEFAULT_HEADERS', None)
+    if not isinstance(headers, dict):
+        return False
+    headers['user-agent'] = (
+        'Device/samsungAppName/com.zeekr.overseas'
+        'AppVersion/3.0.6Platform/androidOSVersion/14Ditto/true'
+    )
+    headers['device-name'] = 'SM-A525F'
+    return True
+
+
 def get_first(*sources, keys, default=None):
     """Explicit lookup across dicts in priority order. No deep-recursive guessing."""
     for source in sources:
@@ -718,6 +744,8 @@ def main() -> int:
                 "vehicles": [],
             }))
             return 0
+
+    _patch_api_fingerprints()
 
     try:
         last_login_error = None
