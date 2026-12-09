@@ -3170,3 +3170,79 @@ test('logbook lists are newest-first, legacy order migrates on restore', async (
     assert.equal(restored.length, 2);
     assert.ok(new Date(restored[0].startTime) > new Date(restored[1].startTime), 'order survives restart');
 });
+
+test('carFridge payload normalizes cool/heat/off', () => {
+    const result = spawnSync(
+        PYTHON,
+        [
+            '-c',
+            `
+import importlib.util
+import json
+import pathlib
+spec = importlib.util.spec_from_file_location('bridge', pathlib.Path('lib/bridge.py'))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+cool = module.normalize_vehicle({'vin': 'V1'}, {}, {}, {}, {}, {}, {}, {}, {}, '', {
+    'activeStatus': '1',
+    'currentTemperature': '3',
+    'fridgeModel': {'model': '1', 'setting': [{'model': '1', 'temp': '4', 'operation': '1'}]},
+})
+heat = module.normalize_vehicle({'vin': 'V1'}, {}, {}, {}, {}, {}, {}, {}, {}, '', {
+    'activeStatus': '1',
+    'currentTemperature': '48',
+    'fridgeModel': {'model': '0', 'setting': [{'model': '0', 'temp': '50', 'operation': '1'}]},
+})
+empty = module.normalize_vehicle({'vin': 'V1'})
+print(json.dumps({'cool': cool, 'heat': heat, 'empty': empty}))
+`,
+        ],
+        { cwd: path.join(__dirname, '..') },
+    );
+    assert.equal(result.status, 0, result.stderr.toString());
+    const out = JSON.parse(result.stdout.toString());
+    assert.equal(out.cool.fridgeActive, true);
+    assert.equal(out.cool.fridgeMode, 'cool');
+    assert.equal(out.cool.fridgeTemp, 4);
+    assert.equal(out.cool.fridgeCurrentTemp, 3);
+    assert.ok(out.cool.carFridgeStatus.fridgeModel);
+    assert.equal(out.heat.fridgeMode, 'heat');
+    assert.equal(out.heat.fridgeTemp, 50);
+    assert.equal(out.empty.fridgeActive, null);
+    assert.equal(out.empty.fridgeMode, null);
+});
+
+test('fridge commands use carFridge ZAE shape', async () => {
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.config = { username: 'u', password: 'p', countryCode: 'DE' };
+    await adapter.setStateAsync('vehicles.my_car.vin', 'VIN1', true);
+    await adapter.setStateChangedAsync('vehicles.my_car.control.fridgeTemp', 4, true);
+    let bridged = null;
+    adapter.runBridge = async (action, payload) => {
+        bridged = { action, payload };
+        return { ok: true };
+    };
+    await adapter.handleControlWrite('zeekr.0.vehicles.my_car.control.fridgeOn', true);
+    assert.equal(bridged.payload.serviceId, 'ZAE');
+    const params = bridged.payload.setting.serviceParameters;
+    assert.ok(
+        params.some(p => p.key === 'zae.model' && p.value === '1'),
+        JSON.stringify(params),
+    );
+    assert.ok(
+        params.some(p => p.key === 'temp' && p.value === '4'),
+        JSON.stringify(params),
+    );
+    assert.ok(!params.some(p => p.key === 'operation'), JSON.stringify(params));
+    await adapter.setStateChangedAsync('vehicles.my_car.control.fridgeMode', 'heat', true);
+    await adapter.setStateChangedAsync('vehicles.my_car.control.fridgeTemp', 50, true);
+    await adapter.handleControlWrite('zeekr.0.vehicles.my_car.control.fridgeHeat', true);
+    const heatParams = bridged.payload.setting.serviceParameters;
+    assert.ok(
+        heatParams.some(p => p.key === 'zae.model' && p.value === '0'),
+        JSON.stringify(heatParams),
+    );
+    await adapter.handleControlWrite('zeekr.0.vehicles.my_car.control.fridgeOff', true);
+    assert.equal(bridged.payload.command, 'stop');
+    assert.ok(!bridged.payload.setting.serviceParameters.some(p => p.key === 'temp'), 'stop has no temp');
+});

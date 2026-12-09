@@ -84,12 +84,12 @@ def _find_output_json(base_apk: Path, arm64_apk: Path, output_path: str | None) 
 
 
 EXTRACTOR_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extractor', 'zeekr_extract_secrets.py')
-# Vendored snapshot (reviewed): wysie/zeekr_key_extractor @ 4fff1aa3 (MIT, see
+# Vendored snapshot (reviewed): wysie/zeekr_key_extractor @ f4c9eb5c (MIT, see
 # lib/extractor/LICENSE). No git clone at runtime — copy from the repo.
 # Bump deliberately: replace the vendored file + LICENSE at the new commit
 # after manual verification.
-EXTRACTOR_VERSION = '4fff1aa3f0489f160af91530bd148fecf4607f3b'
-EXTRACTOR_DEPS = ['capstone==5.0.9', 'pyelftools==0.33']
+EXTRACTOR_VERSION = 'f4c9eb5cf0489f160af91530bd148fecf4607f3b'
+EXTRACTOR_DEPS = ['capstone==5.0.9', 'pyelftools==0.33', 'unicorn==2.1.4']
 
 
 def _provide_extractor(extractor_dir):

@@ -233,7 +233,8 @@ MOCK_VEHICLES = [
 
 def normalize_vehicle(vehicle_info, status=None, charging_status=None, remote_state=None,
                       vtm_status=None, charging_limit=None, charge_plan=None,
-                      travel_plan=None, journey_summary=None, journey_error=''):
+                      travel_plan=None, journey_summary=None, journey_error='',
+                      car_fridge_status=None):
     if hasattr(vehicle_info, '__dict__'):
         vehicle_dict = {key: getattr(vehicle_info, key) for key in dir(vehicle_info) if not key.startswith('_')}
     elif isinstance(vehicle_info, dict):
@@ -245,6 +246,7 @@ def normalize_vehicle(vehicle_info, status=None, charging_status=None, remote_st
     charging_payload = charging_status if isinstance(charging_status, dict) else {}
     remote_payload = remote_state if isinstance(remote_state, dict) else {}
     vtm_payload = vtm_status if isinstance(vtm_status, dict) else {}
+    fridge_payload = car_fridge_status if isinstance(car_fridge_status, dict) else {}
     limit_payload = charging_limit if isinstance(charging_limit, dict) else {}
     charge_plan_payload = charge_plan if isinstance(charge_plan, dict) else {}
     travel_plan_payload = travel_plan if isinstance(travel_plan, dict) else {}
@@ -544,10 +546,26 @@ def normalize_vehicle(vehicle_info, status=None, charging_status=None, remote_st
                 return ''
         return ''
 
+    # carFridge (ZAE-Kühlbox, z.B. Zeekr X): activeStatus 1 = an,
+    # fridgeModel.model 1 = kühlen / 0 = heizen, setting[0].temp = Solltemp.
+    fridge_model = fridge_payload.get('fridgeModel') if isinstance(fridge_payload.get('fridgeModel'), dict) else {}
+    fridge_setting = fridge_model.get('setting') if isinstance(fridge_model.get('setting'), list) else []
+    fridge_setting = fridge_setting[0] if fridge_setting and isinstance(fridge_setting[0], dict) else {}
+    fridge_active_raw = str(fridge_payload.get('activeStatus', '')).strip()
+    fridge_mode_raw = str(fridge_model.get('model', fridge_setting.get('model', ''))).strip()
+    fridge_active = fridge_active_raw == '1'
+    fridge_mode = 'cool' if fridge_mode_raw == '1' else ('heat' if fridge_mode_raw == '0' else '')
+    fridge_temp = coerce_number(fridge_setting.get('temp', fridge_payload.get('currentTemperature')))
+    fridge_current = coerce_number(fridge_payload.get('currentTemperature'))
+
     return {
         'name': name,
         'vin': vin,
         'batteryLevel': battery,
+        'fridgeActive': fridge_active if fridge_payload else None,
+        'fridgeMode': fridge_mode or None,
+        'fridgeTemp': fridge_temp,
+        'fridgeCurrentTemp': fridge_current,
         'rangeKm': range_km,
         'odometerKm': odometer,
         'chargePower': charge_power,
@@ -606,6 +624,7 @@ def normalize_vehicle(vehicle_info, status=None, charging_status=None, remote_st
         'chargingStatus': charging_payload,
         'remoteControlState': remote_payload,
         'vtmStatus': vtm_payload,
+        'carFridgeStatus': fridge_payload,
         'chargingLimitRaw': limit_payload,
         'chargePlanRaw': charge_plan_payload,
         'travelPlanRaw': travel_plan_payload,
@@ -801,6 +820,7 @@ def main() -> int:
             charging_status = {}
             remote_state = {}
             vtm_status = {}
+            car_fridge_status = {}
             charging_limit = {}
             charge_plan = {}
             travel_plan = {}
@@ -822,6 +842,13 @@ def main() -> int:
             except Exception:
                 vtm_status = {}
             try:
+                # carFridge (ZAE-Kühlbox, z.B. Zeekr X) statt VTM: nur wenn
+                # die Lib es kann (hasattr -> ältere ev-api bleibt lauffähig).
+                if hasattr(vehicle, 'get_car_fridge_status'):
+                    car_fridge_status = vehicle.get_car_fridge_status() or {}
+            except Exception:
+                car_fridge_status = {}
+            try:
                 charging_limit = vehicle.get_charging_limit() or {}
             except Exception:
                 charging_limit = {}
@@ -842,7 +869,7 @@ def main() -> int:
             normalized.append(normalize_vehicle(
                 vehicle.data or {}, status, charging_status, remote_state,
                 vtm_status, charging_limit, charge_plan, travel_plan, journey,
-                journey_error))
+                journey_error, car_fridge_status))
         print(json.dumps({"vehicles": normalized}))
         return 0
     except ZeekrException as exc:
