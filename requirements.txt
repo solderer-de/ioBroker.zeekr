@@ -1,1 +1,1 @@
-zeekr-ev-api==0.1.16
+zeekr-ev-api==0.1.17
