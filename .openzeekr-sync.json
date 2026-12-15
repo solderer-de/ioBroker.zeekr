@@ -1,9 +1,9 @@
 {
   "repo": "borconi/openzeekr",
   "branch": "master",
-  "sha": "4c027772ebb56af6d026d8febe17d4d5f37eed7b",
-  "path": "core/src/main/java/com/openzeekr/app/remote/Repositories.kt",
-  "message": "Release 0.2.9: animated hero car (7GT, 7X) + configurable camera feeds",
-  "updated_at": "2026-11-23T16:22:08Z",
-  "checked_at": "2026-12-13T22:01:21.701609+00:00"
+  "sha": "437148a60f5e5fdc0fa9ac9c24ef69584b94ec9b",
+  "path": "core/src/main/java/com/openzeekr/app/remote/Command.kt",
+  "message": "Release 0.3.2: Android Auto fixes, Zeekr X key, tailgate, safe zones, animation",
+  "updated_at": "2026-12-14T16:16:27Z",
+  "checked_at": "2026-12-15T02:22:38.505461+00:00"
 }
