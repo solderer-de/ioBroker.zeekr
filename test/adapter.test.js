@@ -977,6 +977,8 @@ test('experimental presets match verified openzeekr values', () => {
         'batteryPreheatOff',
         'seatHeatOn',
         'seatHeatOff',
+        'seatVentOn',
+        'seatVentOff',
         'steeringHeatOn',
         'steeringHeatOff',
         'fridgeOn',
@@ -3245,4 +3247,26 @@ test('fridge commands use carFridge ZAE shape', async () => {
     await adapter.handleControlWrite('zeekr.0.vehicles.my_car.control.fridgeOff', true);
     assert.equal(bridged.payload.command, 'stop');
     assert.ok(!bridged.payload.setting.serviceParameters.some(p => p.key === 'temp'), 'stop has no temp');
+});
+
+test('seat ventilation uses RCE_2 service, not ZAF heating', async () => {
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.config = { username: 'u', password: 'p', countryCode: 'DE' };
+    await adapter.setStateAsync('vehicles.my_car.vin', 'VIN1', true);
+    let bridged = null;
+    adapter.runBridge = async (action, payload) => {
+        bridged = { action, payload };
+        return { ok: true };
+    };
+    await adapter.handleControlWrite('zeekr.0.vehicles.my_car.control.seatVentOn', true);
+    assert.equal(bridged.payload.serviceId, 'RCE_2');
+    const params = bridged.payload.setting.serviceParameters;
+    assert.ok(
+        params.some(p => p.key === 'rce.ventilation.front-left' && p.value === '3'),
+        JSON.stringify(params),
+    );
+    assert.ok(!params.some(p => /^SH\./.test(p.key)), 'no heating keys in ventilation command');
+    await adapter.handleControlWrite('zeekr.0.vehicles.my_car.control.seatVentOff', true);
+    assert.equal(bridged.payload.command, 'stop');
+    assert.equal(bridged.payload.serviceId, 'RCE_2');
 });
