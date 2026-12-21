@@ -3270,3 +3270,42 @@ test('seat ventilation uses RCE_2 service, not ZAF heating', async () => {
     assert.equal(bridged.payload.command, 'stop');
     assert.equal(bridged.payload.serviceId, 'RCE_2');
 });
+
+test('robust charge detection via SoC rise without isCharging flag', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-robust-'));
+    const E = require('../lib/energy');
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() { console.log('INFO:', ...arguments); }, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100, tariffsJson: '', defaultPricePerKwh: 0.3 };
+    
+    // Simuliere 3 Polls mit steigendem SoC, keine Bewegung, eingesteckt
+    const car = (level, isCharging = false) => ({
+        vin: 'VROBUST',
+        name: 'Car',
+        batteryLevel: level,
+        isCharging: isCharging,
+        pluggedIn: true,
+        currentSpeed: 0,
+        engineStatus: 'off',
+        latitude: 51.3,
+        longitude: 12.38,
+        chargePower: 11,
+    });
+    
+    await adapter.trackEnergy([car(50, false)]);
+    await adapter.trackEnergy([car(50.5, false)]);  // +0.5%
+    await adapter.trackEnergy([car(51, false)]);    // +1.0% total -> Session sollte starten
+    await adapter.trackEnergy([car(51, false)]);    // idle
+    await adapter.trackEnergy([car(51, false)]);    // idle -> Session settle
+    
+    const sessions = JSON.parse(adapter._states.get('vehicles.vrobust.energy.sessionsList').val);
+    console.log('Sessions found:', sessions.length);
+    assert.ok(sessions.length >= 1, 'Session should be detected via SoC rise');
+    if (sessions.length > 0) {
+        assert.ok(sessions[0].kwh > 0, 'Session should have kWh');
+        console.log('Session kWh:', sessions[0].kwh);
+    }
+});
