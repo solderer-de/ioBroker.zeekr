@@ -3275,12 +3275,11 @@ test('robust charge detection via SoC rise without isCharging flag', async () =>
     const os = require('node:os');
     const fs = require('node:fs');
     const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-robust-'));
-    const E = require('../lib/energy');
     const { ZeekrAdapter } = require('../lib/adapter');
-    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() { console.log('INFO:', ...arguments); }, warn() {}, error() {} } });
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
     adapter.getAdapterDataBaseDir = () => tmp;
     adapter.config = { batteryCapacityKwh: 100, tariffsJson: '', defaultPricePerKwh: 0.3 };
-    
+
     // Simuliere 3 Polls mit steigendem SoC, keine Bewegung, eingesteckt
     const car = (level, isCharging = false) => ({
         vin: 'VROBUST',
@@ -3294,13 +3293,13 @@ test('robust charge detection via SoC rise without isCharging flag', async () =>
         longitude: 12.38,
         chargePower: 11,
     });
-    
+
     await adapter.trackEnergy([car(50, false)]);
-    await adapter.trackEnergy([car(50.5, false)]);  // +0.5%
-    await adapter.trackEnergy([car(51, false)]);    // +1.0% total -> Session sollte starten
-    await adapter.trackEnergy([car(51, false)]);    // idle
-    await adapter.trackEnergy([car(51, false)]);    // idle -> Session settle
-    
+    await adapter.trackEnergy([car(50.5, false)]); // +0.5%
+    await adapter.trackEnergy([car(51, false)]); // +1.0% total -> Session sollte starten
+    await adapter.trackEnergy([car(51, false)]); // idle
+    await adapter.trackEnergy([car(51, false)]); // idle -> Session settle
+
     const sessions = JSON.parse(adapter._states.get('vehicles.vrobust.energy.sessionsList').val);
     console.log('Sessions found:', sessions.length);
     assert.ok(sessions.length >= 1, 'Session should be detected via SoC rise');
@@ -3308,4 +3307,91 @@ test('robust charge detection via SoC rise without isCharging flag', async () =>
         assert.ok(sessions[0].kwh > 0, 'Session should have kWh');
         console.log('Session kWh:', sessions[0].kwh);
     }
+});
+
+test('session settles immediately when unplugged right after charging', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-unplug-settle-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100 };
+    const car = (level, charging, plugged) => ({
+        vin: 'VUNPLUG2',
+        name: 'Car',
+        batteryLevel: level,
+        isCharging: charging,
+        pluggedIn: plugged,
+        chargePower: charging ? 11 : 0,
+        currentSpeed: 0,
+        engineStatus: 'off',
+        odometerKm: 1000,
+        latitude: 51.3,
+        longitude: 12.38,
+    });
+    await adapter.trackEnergy([car(50, true, true)]);
+    await adapter.trackEnergy([car(52, true, true)]);
+    // Car unplugged before the two idle grace polls (normal at public chargers).
+    await adapter.trackEnergy([car(52, false, false)]);
+    const sessions = JSON.parse(adapter._states.get('vehicles.vunplug2.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    assert.ok(sessions[0].kwh > 0, JSON.stringify(sessions[0]));
+});
+
+test('missed short DC charge reconstructs from a large SoC jump while unplugged', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-jump-unplug-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100 };
+    const car = level => ({
+        vin: 'VJUMP2',
+        name: 'Car',
+        batteryLevel: level,
+        isCharging: false,
+        pluggedIn: false,
+        chargePower: 0,
+        currentSpeed: 0,
+        engineStatus: 'off',
+        odometerKm: 500,
+        latitude: 51.3,
+        longitude: 12.38,
+    });
+    await adapter.trackEnergy([car(40)]);
+    await adapter.trackEnergy([car(65)]);
+    const sessions = JSON.parse(adapter._states.get('vehicles.vjump2.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    // 25 % of 100 kWh through 88 % efficiency.
+    assert.ok(sessions[0].kwh > 28 && sessions[0].kwh < 29, String(sessions[0].kwh));
+});
+
+test('small SoC drift while parked unplugged is not a phantom charge', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-drift-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100 };
+    const car = level => ({
+        vin: 'VDRIFT',
+        name: 'Car',
+        batteryLevel: level,
+        isCharging: false,
+        pluggedIn: false,
+        chargePower: 0,
+        currentSpeed: 0,
+        engineStatus: 'off',
+        odometerKm: 700,
+        latitude: 51.3,
+        longitude: 12.38,
+    });
+    for (const level of [50, 51, 52]) {
+        await adapter.trackEnergy([car(level)]);
+    }
+    const sessions = JSON.parse(adapter._states.get('vehicles.vdrift.energy.sessionsList').val);
+    assert.equal(sessions.length, 0, JSON.stringify(sessions));
 });
