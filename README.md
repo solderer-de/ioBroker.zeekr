@@ -261,7 +261,7 @@ Corrections after the fact (the normal case on the road — ioBroker isn't avail
 
 `energy.monthByTariff` breaks the current month down per tariff/provider (`{"EnBW": {"kWh": …, "cost": …}}`) — the roaming overview without spreadsheet.
 
-Robustness rules: a session started via the `isCharging` flag settles after two idle polls, as soon as the car is unplugged, or when it drives off (public chargers often unplug right after charging); a charge missed between polls is reconstructed from a stationary SoC jump (>=1% while plugged, >=5% while unplugged, or >=10% on immediate drive-off); charging while plugged without the flag is detected after a >=1% rise within 15 min. Small SoC drift while parked unplugged is ignored. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values). Fragments less than 15 minutes apart merge back into one session record (totals stay exact). Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
+Robustness rules: a session started via the `isCharging` flag settles after two idle polls, as soon as the car is unplugged, or when it drives off (public chargers often unplug right after charging); a charge missed between polls is reconstructed from a stationary SoC jump (>=1% while plugged, >=5% while unplugged, or >=10% on immediate drive-off); charging while plugged without the flag is detected after a >=1% rise within 15 min. Small SoC drift while parked unplugged is ignored. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values). Fragments less than 15 minutes apart merge back into one session record (e.g. switching pillars mid-session); energy, losses, battery energy and cost (kept in euro cents) are summed. SoC-based estimates cannot replace metered invoices — use the `editSession*`/`nextSessionKwh` inputs for the billed values. Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
 
 `isHome` reflects the configured home zone. With `smartChargeEnabled` and a departure time, the adapter starts/pauses charging via `RCS` so the car charges in the cheapest matching window before departure (`smartCharge.state` shows `charge`/`wait`/`idle`).
 
@@ -385,6 +385,11 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 - [wysie](https://github.com/wysie) for the [Zeekr key extractor](https://github.com/wysie/zeekr_key_extractor)
 
 ## Changelog
+
+### Unreleased
+
+- Charge detection fix: sessions settle when unplugged or driving off; missed short DC charges are reconstructed from SoC jumps (>=1% plugged, >=5% unplugged, >=10% drive-off); stationary SoC drift creates no phantom sessions
+- Merged charging fragments add battery energy correctly and keep session costs rounded to euro cents
 
 ### 0.1.84
 

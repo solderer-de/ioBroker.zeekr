@@ -2255,8 +2255,8 @@ test('per-session price override wins over tariffs and resets', async () => {
         lon: 0,
     });
     assert.equal(writes['vehicles.v1.energy.sessionTariff'], 'EnBW');
-    // 5 % gain through 88 % efficiency at the 0.50 override price.
-    assert.equal(writes['vehicles.v1.energy.sessionCost'], 2.841);
+    // 5 % gain through 88 % efficiency at the 0.50 override price, in cents.
+    assert.equal(writes['vehicles.v1.energy.sessionCost'], 2.84);
     assert.equal(JSON.parse(writes['vehicles.v1.energy.lastSession']).pricePerKwh, 0.5);
     assert.equal(writes['vehicles.v1.energy.nextSessionPrice'], 0);
     assert.equal(writes['vehicles.v1.energy.nextSessionName'], '');
@@ -2764,6 +2764,9 @@ test('contiguous charge fragments merge into one session', async () => {
     assert.equal(sessions.length, 1);
     assert.ok(sessions[0].kwh > 2 && sessions[0].kwh < 2.4, String(sessions[0].kwh));
     assert.equal(writes['vehicles.v1.energy.sessionKwh'], sessions[0].kwh);
+    // Both 1% gains add up: battery energy must not stay at the first fragment's value.
+    assert.ok(Math.abs(sessions[0].batteryKwh - 2) < 0.01, JSON.stringify(sessions[0]));
+    assert.equal(sessions[0].cost, 0.68, JSON.stringify(sessions[0]));
     // A session 30 min later stays separate.
     await adapter.settleChargeSession('vehicles.v1', 'V1', mk(base + 40 * 60000, 60, 61), args);
     assert.equal(JSON.parse(writes['vehicles.v1.energy.sessionsList']).length, 2);
