@@ -71,5 +71,19 @@
   "User token from ABRP app": "Токен из приложения ABRP",
   "Single car: paste the user token only (no VIN needed). Several cars: {\"VIN\": \"token\", ...}": "Одна машина: вставьте только токен (VIN не нужен). Несколько: {\"VIN\": \"token\", ...}",
   "Tariffs JSON, see README section “Energy, costs and smart charging” for the format.": "Tariffs JSON, формат см. в README “Energy, costs and smart charging”.",
-  "ABRP": "A Better Routeplanner"
+  "ABRP": "A Better Routeplanner",
+  "Invoices": "Счета",
+  "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README.": "Необязательный импорт счетов по IMAP. Пересылайте счета в папку существующего или отдельного ящика; PDF читаются автоматически, неясные результаты ждут в invoicePending. См. README.",
+  "Enable IMAP invoice import": "Включить импорт счетов по IMAP",
+  "IMAP server": "IMAP-сервер",
+  "IMAP port": "IMAP-порт",
+  "IMAP SSL/TLS": "IMAP SSL/TLS",
+  "IMAP username": "IMAP-пользователь",
+  "IMAP password / app password": "Пароль IMAP / приложения",
+  "Invoice folder": "Папка счетов",
+  "Processed folder": "Папка обработанных",
+  "Error folder": "Папка ошибок",
+  "Check interval (minutes)": "Интервал проверки (минуты)",
+  "Target vehicle VIN (optional)": "VIN целевого авто (необязательно)",
+  "Invoice timezone": "Часовой пояс счета"
 }

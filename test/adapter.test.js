@@ -3537,3 +3537,184 @@ test('invoice import replaces overlapping estimated session and is idempotent', 
     assert.equal(adapter._states.get('vehicles.vimp.energy.importInvoice').val, '');
     assert.equal(JSON.parse(adapter._states.get('vehicles.vimp.energy.sessionsList').val).length, 1);
 });
+
+test('IMAP invoice check auto-imports confident mail and moves message', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-imap-auto-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = {
+        batteryCapacityKwh: 100,
+        chargingEfficiencyPct: 88,
+        invoiceImapEnabled: true,
+        invoiceImapHost: 'imap.example.test',
+        invoiceImapPort: 993,
+        invoiceImapSecure: true,
+        invoiceImapUser: 'u',
+        invoiceImapPassword: 'p',
+        invoiceImapFolder: 'Rechnungen',
+        invoiceImapProcessedFolder: 'Processed',
+        invoiceImapErrorFolder: 'Error',
+        invoiceImapIntervalMin: 15,
+        invoiceTimezone: 'Europe/Berlin',
+    };
+    const calls = [];
+    adapter.runBridge = async (action, payload) => {
+        calls.push({ action, payload });
+        if (action === 'invoice_fetch') {
+            return {
+                ok: true,
+                messages: [
+                    {
+                        uid: '11',
+                        from: 'Electra <help@go-electra.com>',
+                        subject: 'Ihre Rechnung',
+                        date: '2027-01-01T12:30:00Z',
+                        invoices: [
+                            {
+                                invoice: 'UN-AUTO-1',
+                                provider: 'Electra',
+                                kwh: 44.61,
+                                cost: 15.17,
+                                pricePerKwh: 0.34,
+                                currency: 'EUR',
+                                start: '2027-01-01T11:06:00Z',
+                                end: '2027-01-01T11:27:01Z',
+                                date: '2027-01-01',
+                                precision: 'range',
+                                confidence: 0.97,
+                                warnings: [],
+                                source: 'pdf',
+                                filename: 'UN-AUTO-1.pdf',
+                            },
+                        ],
+                        errors: [],
+                    },
+                ],
+            };
+        }
+        if (action === 'invoice_mark') {
+            return { ok: true };
+        }
+        return { ok: false, error: `unexpected action ${action}` };
+    };
+    await adapter.maybePollInvoices([{ vin: 'VMAIL', name: 'Car' }]);
+    assert.equal(calls.length, 2, JSON.stringify(calls));
+    assert.equal(calls[0].action, 'invoice_fetch');
+    assert.equal(calls[0].payload.invoiceImap.host, 'imap.example.test');
+    assert.equal(calls[0].payload.invoiceImap.password, 'p');
+    assert.equal(calls[1].action, 'invoice_mark');
+    assert.deepEqual(calls[1].payload.processed, ['11']);
+    assert.deepEqual(calls[1].payload.error, []);
+    const sessions = JSON.parse(adapter._states.get('vehicles.vmail.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    assert.equal(sessions[0].invoice, 'UN-AUTO-1');
+    assert.equal(sessions[0].measured, true);
+    assert.equal(sessions[0].kwh, 44.61);
+    assert.equal(sessions[0].cost, 15.17);
+    assert.equal(sessions[0].tariff, 'Electra');
+    assert.match(adapter._states.get('vehicles.vmail.energy.importInvoiceResult').val, /Mail invoice imported/);
+    // Interval throttle: a second immediate call does not hit IMAP again.
+    await adapter.maybePollInvoices([{ vin: 'VMAIL', name: 'Car' }]);
+    assert.equal(calls.length, 2);
+});
+
+test('IMAP invoice check queues uncertain mail for review and applies pending action', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-imap-pending-'));
+    const E = require('../lib/energy');
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = {
+        batteryCapacityKwh: 100,
+        chargingEfficiencyPct: 88,
+        invoiceImapEnabled: true,
+        invoiceImapHost: 'imap.example.test',
+        invoiceImapUser: 'u',
+        invoiceImapPassword: 'p',
+        invoiceImapFolder: 'Rechnungen',
+        invoiceImapProcessedFolder: 'Processed',
+        invoiceImapErrorFolder: 'Error',
+        invoiceImapIntervalMin: 15,
+        invoiceTimeout: undefined,
+    };
+    const calls = [];
+    adapter.runBridge = async (action, payload) => {
+        calls.push({ action, payload });
+        if (action === 'invoice_fetch') {
+            return {
+                ok: true,
+                messages: [
+                    {
+                        uid: '20',
+                        from: 'Some Provider <billing@some-provider.test>',
+                        subject: 'Invoice UN-PENDING-1',
+                        date: '2027-01-03T12:00:00Z',
+                        invoices: [
+                            {
+                                invoice: 'UN-PENDING-1',
+                                provider: 'Some Provider',
+                                kwh: 20,
+                                cost: 10,
+                                pricePerKwh: 0.5,
+                                currency: 'EUR',
+                                start: '2027-01-03T11:00:00Z',
+                                end: '2027-01-03T11:00:00Z',
+                                date: '2027-01-03',
+                                precision: 'date',
+                                confidence: 0.8,
+                                warnings: ['only date found; noon placeholder used'],
+                                source: 'pdf',
+                                filename: 'invoice.pdf',
+                            },
+                        ],
+                        errors: [],
+                    },
+                    {
+                        uid: '21',
+                        from: 'Spam <x@example.test>',
+                        subject: 'No invoice',
+                        date: '',
+                        invoices: [],
+                        errors: ['no usable invoice data in email body'],
+                    },
+                ],
+            };
+        }
+        if (action === 'invoice_mark') {
+            return { ok: true };
+        }
+        return { ok: false, error: `unexpected action ${action}` };
+    };
+    await adapter.maybePollInvoices([{ vin: 'VPEND', name: 'Car' }]);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].payload.processed, ['20']);
+    assert.deepEqual(calls[1].payload.error, ['21']);
+    const pending = JSON.parse(adapter._states.get('vehicles.vpend.energy.invoicePending').val);
+    assert.equal(pending.length, 1, JSON.stringify(pending));
+    assert.equal(pending[0].id, 'UN-PENDING-1');
+    assert.equal(pending[0].kwh, 20);
+    assert.equal(pending[0].cost, 10);
+    assert.equal((await adapter.ensureEnergyHistory()).sessions.length, 0);
+    // Approve the queued invoice via the review action state.
+    await adapter.setStateAsync(
+        'vehicles.vpend.energy.invoicePendingAction',
+        JSON.stringify({ id: 'UN-PENDING-1', action: 'approve' }),
+        false,
+    );
+    await adapter.applyInvoicePendingAction('vehicles.vpend', 'VPEND', E);
+    assert.equal(adapter._states.get('vehicles.vpend.energy.invoicePendingAction').val, '');
+    const sessions = JSON.parse(adapter._states.get('vehicles.vpend.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    assert.equal(sessions[0].invoice, 'UN-PENDING-1');
+    assert.equal(sessions[0].kwh, 20);
+    assert.equal(sessions[0].cost, 10);
+    assert.equal(sessions[0].tariff, 'Some Provider');
+    assert.equal(sessions[0].measured, true);
+    assert.deepEqual(JSON.parse(adapter._states.get('vehicles.vpend.energy.invoicePending').val), []);
+    assert.match(adapter._states.get('vehicles.vpend.energy.importInvoiceResult').val, /Invoice review/);
+});

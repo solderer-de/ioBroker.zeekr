@@ -656,8 +656,38 @@ def load_payload() -> tuple[str, dict]:
         raise SystemExit(0)
 
 
+INVOICE_ACTIONS = ('invoice_parse', 'invoice_fetch', 'invoice_mark')
+
+
+def _handle_invoice_action(action, payload):
+    """Invoice parsing/IMAP actions do not need Zeekr credentials."""
+    needs_pdf = action == 'invoice_fetch' or (action == 'invoice_parse' and bool(payload.get('pdfBase64')))
+    if needs_pdf:
+        try:
+            import pypdf  # noqa: F401
+        except ImportError:
+            try:
+                ensure_runtime_dependencies()
+            except Exception as exc:
+                return {'ok': False, 'error': f'Python dependency setup failed: {exc}'}
+            _reexec_into_venv(action, payload)
+            try:
+                import pypdf  # noqa: F401
+            except ImportError as exc:
+                return {'ok': False, 'error': f'pypdf is not available: {exc}'}
+    try:
+        from invoices import parse_invoice_action
+        return parse_invoice_action(action, payload)
+    except Exception as exc:
+        return {'ok': False, 'error': f'{exc.__class__.__name__}: {exc}'}
+
+
 def main() -> int:
     action, payload = load_payload()
+
+    if action in INVOICE_ACTIONS:
+        print(json.dumps(_handle_invoice_action(action, payload)))
+        return 0
 
     username = payload.get('username') or os.getenv('ZEEKR_USERNAME') or ''
     password = payload.get('password') or os.getenv('ZEEKR_PASSWORD') or ''

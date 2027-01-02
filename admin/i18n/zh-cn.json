@@ -71,5 +71,19 @@
   "User token from ABRP app": "ABRP应用用户令牌",
   "Single car: paste the user token only (no VIN needed). Several cars: {\"VIN\": \"token\", ...}": "一辆车：仅粘贴用户令牌（无需VIN）。多辆车：{\"VIN\": \"token\", ...}",
   "Tariffs JSON, see README section “Energy, costs and smart charging” for the format.": "Tariffs JSON，格式见README“Energy, costs and smart charging”部分。",
-  "ABRP": "A Better Routeplanner"
+  "ABRP": "A Better Routeplanner",
+  "Invoices": "发票",
+  "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README.": "可选 IMAP 发票导入。将发票转发到现有邮箱或专用邮箱的文件夹；自动解析 PDF，不确定的结果等待在 invoicePending 中。见 README。",
+  "Enable IMAP invoice import": "启用 IMAP 发票导入",
+  "IMAP server": "IMAP 服务器",
+  "IMAP port": "IMAP 端口",
+  "IMAP SSL/TLS": "IMAP SSL/TLS",
+  "IMAP username": "IMAP 用户名",
+  "IMAP password / app password": "IMAP 密码 / 应用密码",
+  "Invoice folder": "发票文件夹",
+  "Processed folder": "已处理文件夹",
+  "Error folder": "错误文件夹",
+  "Check interval (minutes)": "检查间隔（分钟）",
+  "Target vehicle VIN (optional)": "目标车辆 VIN（可选）",
+  "Invoice timezone": "发票时区"
 }

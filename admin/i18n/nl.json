@@ -71,5 +71,19 @@
   "User token from ABRP app": "Gebruikerstoken uit ABRP-app",
   "Single car: paste the user token only (no VIN needed). Several cars: {\"VIN\": \"token\", ...}": "Eén auto: plak alleen het token (geen VIN nodig). Meerdere auto's: {\"VIN\": \"token\", ...}",
   "Tariffs JSON, see README section “Energy, costs and smart charging” for the format.": "Tariffs JSON, zie README “Energy, costs and smart charging” voor het formaat.",
-  "ABRP": "A Better Routeplanner"
+  "ABRP": "A Better Routeplanner",
+  "Invoices": "Facturen",
+  "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README.": "Optionele IMAP-factuurimport. Stuur facturen naar een map van een bestaande mailbox of aparte inbox; PDF's worden automatisch gelezen en onzekere resultaten wachten in invoicePending. Zie README.",
+  "Enable IMAP invoice import": "IMAP-factuurimport inschakelen",
+  "IMAP server": "IMAP-server",
+  "IMAP port": "IMAP-poort",
+  "IMAP SSL/TLS": "IMAP SSL/TLS",
+  "IMAP username": "IMAP-gebruikersnaam",
+  "IMAP password / app password": "IMAP-wachtwoord / app-wachtwoord",
+  "Invoice folder": "Factuurmap",
+  "Processed folder": "Map verwerkt",
+  "Error folder": "Foutmap",
+  "Check interval (minutes)": "Controle-interval (minuten)",
+  "Target vehicle VIN (optional)": "Doelvoertuig-VIN (optioneel)",
+  "Invoice timezone": "Factuurtijdzone"
 }

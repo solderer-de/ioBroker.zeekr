@@ -447,6 +447,140 @@
         }
       }
     },
+    "invoices": {
+      "type": "panel",
+      "label": "Invoices",
+      "items": {
+        "_hint": {
+          "type": "staticText",
+          "xs": 12,
+          "sm": 12,
+          "md": 12,
+          "lg": 12,
+          "xl": 12,
+          "text": "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README."
+        },
+        "invoiceImapEnabled": {
+          "type": "checkbox",
+          "label": "Enable IMAP invoice import",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapHost": {
+          "type": "text",
+          "label": "IMAP server",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapPort": {
+          "type": "number",
+          "label": "IMAP port",
+          "default": 993,
+          "min": 1,
+          "max": 65535,
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapSecure": {
+          "type": "checkbox",
+          "label": "IMAP SSL/TLS",
+          "default": true,
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapUser": {
+          "type": "text",
+          "label": "IMAP username",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapPassword": {
+          "type": "password",
+          "label": "IMAP password / app password",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapFolder": {
+          "type": "text",
+          "label": "Invoice folder",
+          "default": "Rechnungen",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapProcessedFolder": {
+          "type": "text",
+          "label": "Processed folder",
+          "default": "Processed",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapErrorFolder": {
+          "type": "text",
+          "label": "Error folder",
+          "default": "Error",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapIntervalMin": {
+          "type": "number",
+          "label": "Check interval (minutes)",
+          "default": 15,
+          "min": 1,
+          "max": 1440,
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapVehicle": {
+          "type": "text",
+          "label": "Target vehicle VIN (optional)",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceTimezone": {
+          "type": "text",
+          "label": "Invoice timezone",
+          "default": "Europe/Berlin",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        }
+      }
+    },
     "abrp": {
       "type": "panel",
       "label": "ABRP",

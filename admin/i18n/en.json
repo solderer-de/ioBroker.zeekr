@@ -71,5 +71,19 @@
   "User token from ABRP app": "User token from ABRP app",
   "Single car: paste the user token only (no VIN needed). Several cars: {\"VIN\": \"token\", ...}": "Single car: paste the user token only (no VIN needed). Several cars: {\"VIN\": \"token\", ...}",
   "Tariffs JSON, see README section “Energy, costs and smart charging” for the format.": "Tariffs JSON, see README section “Energy, costs and smart charging” for the format.",
-  "ABRP": "ABRP"
+  "ABRP": "ABRP",
+  "Invoices": "Invoices",
+  "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README.": "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README.",
+  "Enable IMAP invoice import": "Enable IMAP invoice import",
+  "IMAP server": "IMAP server",
+  "IMAP port": "IMAP port",
+  "IMAP SSL/TLS": "IMAP SSL/TLS",
+  "IMAP username": "IMAP username",
+  "IMAP password / app password": "IMAP password / app password",
+  "Invoice folder": "Invoice folder",
+  "Processed folder": "Processed folder",
+  "Error folder": "Error folder",
+  "Check interval (minutes)": "Check interval (minutes)",
+  "Target vehicle VIN (optional)": "Target vehicle VIN (optional)",
+  "Invoice timezone": "Invoice timezone"
 }

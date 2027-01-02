@@ -71,5 +71,19 @@
   "User token from ABRP app": "Token utilisateur de l'app ABRP",
   "Single car: paste the user token only (no VIN needed). Several cars: {\"VIN\": \"token\", ...}": "Une voiture : collez uniquement le token (pas de VIN). Plusieurs : {\"VIN\": \"token\", ...}",
   "Tariffs JSON, see README section “Energy, costs and smart charging” for the format.": "Tariffs JSON, voir la section README “Energy, costs and smart charging” pour le format.",
-  "ABRP": "A Better Routeplanner"
+  "ABRP": "A Better Routeplanner",
+  "Invoices": "Factures",
+  "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README.": "Import IMAP optionnel des factures. Transférez les factures dans un dossier d'une boîte existante ou dédiée ; les PDF sont lus automatiquement et les résultats incertains attendent dans invoicePending. Voir README.",
+  "Enable IMAP invoice import": "Activer l'import de factures par IMAP",
+  "IMAP server": "Serveur IMAP",
+  "IMAP port": "Port IMAP",
+  "IMAP SSL/TLS": "IMAP SSL/TLS",
+  "IMAP username": "Utilisateur IMAP",
+  "IMAP password / app password": "Mot de passe IMAP / application",
+  "Invoice folder": "Dossier des factures",
+  "Processed folder": "Dossier traités",
+  "Error folder": "Dossier des erreurs",
+  "Check interval (minutes)": "Intervalle de vérification (minutes)",
+  "Target vehicle VIN (optional)": "VIN du véhicule cible (optionnel)",
+  "Invoice timezone": "Fuseau horaire de la facture"
 }
