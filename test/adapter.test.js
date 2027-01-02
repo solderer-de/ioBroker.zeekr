@@ -3718,3 +3718,131 @@ test('IMAP invoice check queues uncertain mail for review and applies pending ac
     assert.deepEqual(JSON.parse(adapter._states.get('vehicles.vpend.energy.invoicePending').val), []);
     assert.match(adapter._states.get('vehicles.vpend.energy.importInvoiceResult').val, /Invoice review/);
 });
+
+test('invoice PDF upload stores chunks, rejects non-PDF and imports parsed invoice', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zeekr-invoice-upload-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = {
+        batteryCapacityKwh: 100,
+        chargingEfficiencyPct: 88,
+        invoiceTimezone: 'Europe/Berlin',
+        invoiceOcrEnabled: true,
+    };
+    adapter._lastVehicles = [{ vin: 'VUPLOAD', name: 'Car' }];
+    const raw = Buffer.from('%PDF-1.4\n% synthetic test pdf\n%%EOF\n');
+    const split = Math.floor(raw.length / 2);
+    const first = await adapter.storeInvoiceUploadChunk({
+        uploadId: 'up1',
+        filename: 'scan.pdf',
+        chunkIndex: 0,
+        chunkTotal: 2,
+        data: raw.subarray(0, split).toString('base64'),
+    });
+    assert.equal(first.ok, true);
+    assert.equal(first.complete, false);
+    const second = await adapter.storeInvoiceUploadChunk({
+        uploadId: 'up1',
+        filename: 'scan.pdf',
+        chunkIndex: 1,
+        chunkTotal: 2,
+        data: raw.subarray(split).toString('base64'),
+    });
+    assert.equal(second.ok, true);
+    assert.equal(second.complete, true);
+    assert.match(second.fileId, /\.pdf$/);
+    const stored = path.join(tmp, 'invoices', second.fileId);
+    assert.equal(fs.existsSync(stored), true);
+    const calls = [];
+    adapter.runBridge = async (action, payload, options) => {
+        calls.push({ action, payload, options });
+        if (action === 'invoice_parse') {
+            return {
+                ok: true,
+                invoices: [
+                    {
+                        invoice: 'UN-UPLOAD-1',
+                        provider: 'TestProvider',
+                        kwh: 25,
+                        cost: 8.5,
+                        pricePerKwh: 0.34,
+                        currency: 'EUR',
+                        start: '2027-01-02T10:00:00Z',
+                        end: '2027-01-02T10:30:00Z',
+                        date: '2027-01-02',
+                        precision: 'range',
+                        confidence: 0.9,
+                        warnings: [],
+                        source: 'pdf-ocr',
+                        ocr: true,
+                        profile: 'generic',
+                    },
+                ],
+            };
+        }
+        return { ok: false, error: 'unexpected' };
+    };
+    const parsed = await adapter.parseUploadedInvoice({ fileId: second.fileId, filename: 'scan.pdf' });
+    assert.equal(parsed.ok, true, JSON.stringify(parsed));
+    assert.equal(parsed.ocr, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, 'invoice_parse');
+    assert.equal(calls[0].payload.pdfPath, stored);
+    assert.equal(calls[0].payload.ocr, true);
+    assert.equal(calls[0].payload.timezone, 'Europe/Berlin');
+    const sessions = JSON.parse(adapter._states.get('vehicles.vupload.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    assert.equal(sessions[0].invoice, 'UN-UPLOAD-1');
+    assert.equal(sessions[0].measured, true);
+    assert.equal(sessions[0].kwh, 25);
+    assert.equal(sessions[0].cost, 8.5);
+    // Non-PDF payloads are rejected and cleaned up.
+    await assert.rejects(
+        () =>
+            adapter.storeInvoiceUploadChunk({
+                uploadId: 'bad1',
+                filename: 'bad.pdf',
+                chunkIndex: 0,
+                chunkTotal: 1,
+                data: Buffer.from('not a pdf').toString('base64'),
+            }),
+        /not a valid PDF/,
+    );
+    assert.equal(fs.existsSync(path.join(tmp, 'invoices', 'bad1.part')), false);
+});
+
+test('invoice upload chunk rejects path tricks and oversized upload state', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zeekr-invoice-upload-guard-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    await assert.rejects(() => adapter.parseUploadedInvoice({ fileId: '../secret.pdf' }), /Invalid invoice file id/);
+    await assert.rejects(
+        () =>
+            adapter.storeInvoiceUploadChunk({
+                uploadId: '',
+                filename: 'x.pdf',
+                chunkIndex: 0,
+                chunkTotal: 1,
+                data: 'JVBERi0=',
+            }),
+        /Missing uploadId/,
+    );
+    const saved = await adapter.storeInvoiceUploadChunk({
+        uploadId: '../../evil',
+        filename: '../../weird name.pdf',
+        chunkIndex: 0,
+        chunkTotal: 1,
+        data: Buffer.from('%PDF-1.4 test').toString('base64'),
+    });
+    assert.equal(saved.complete, true);
+    assert.equal(saved.fileId.includes('..'), false);
+    assert.equal(fs.existsSync(path.join(tmp, 'invoices', saved.fileId)), true);
+});

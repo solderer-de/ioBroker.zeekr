@@ -85,5 +85,7 @@
   "Error folder": "Foutmap",
   "Check interval (minutes)": "Controle-interval (minuten)",
   "Target vehicle VIN (optional)": "Doelvoertuig-VIN (optioneel)",
-  "Invoice timezone": "Factuurtijdzone"
+  "Invoice timezone": "Factuurtijdzone",
+  "Upload invoice PDFs (OCR)": "Factuur-PDF's uploaden (OCR)",
+  "OCR for scanned PDFs": "OCR voor gescande PDF's"
 }

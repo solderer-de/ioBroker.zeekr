@@ -214,6 +214,7 @@
     "invoiceImapHost": "",
     "invoiceImapPort": 993,
     "invoiceImapSecure": true,
+    "invoiceOcrEnabled": true,
     "invoiceImapUser": "",
     "invoiceImapPassword": "",
     "invoiceImapFolder": "Rechnungen",

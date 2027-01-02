@@ -13,15 +13,47 @@ import email
 import email.policy
 import hashlib
 import html
+import importlib
 import imaplib
 import io
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 
 class InvoiceError(Exception):
     pass
+
+
+_ocr_installer = None
+
+
+def set_ocr_installer(installer):
+    """Bridge hook: installs optional OCR dependencies on first use."""
+    global _ocr_installer
+    _ocr_installer = installer
+
+
+def _import_with_ocr_install(module_name):
+    try:
+        return importlib.import_module(module_name)
+    except ImportError as first_error:
+        if _ocr_installer is None:
+            raise InvoiceError(
+                f'OCR dependency {module_name} missing — install requirements-ocr.txt into the adapter venv'
+            ) from first_error
+        try:
+            _ocr_installer()
+        except Exception as exc:
+            raise InvoiceError(f'OCR dependency setup failed: {exc}') from exc
+        try:
+            return importlib.import_module(module_name)
+        except ImportError as second_error:
+            raise InvoiceError(f'OCR dependency {module_name} still missing: {second_error}') from second_error
 
 
 def normalize_text(text):
@@ -453,10 +485,127 @@ def extract_pdf_text(data):
     return '\n'.join((page.extract_text() or '') for page in reader.pages)
 
 
-def parse_invoice_pdf(data, sender='', subject='', filename='', timezone_name='Europe/Berlin'):
-    return parse_invoice_text(
-        extract_pdf_text(data), sender=sender, subject=subject, filename=filename, timezone_name=timezone_name
+def _load_pymupdf():
+    try:
+        return _import_with_ocr_install('pymupdf')
+    except InvoiceError:
+        return _import_with_ocr_install('fitz')
+
+
+def ocr_pdf_text(data, language='deu+eng', max_pages=3, dpi=200):
+    """Render PDF pages with PyMuPDF and OCR them via tesseract or RapidOCR."""
+    fitz = _load_pymupdf()
+    tesseract = shutil.which('tesseract')
+    rapid_engine = None
+    page_texts = []
+    doc = fitz.open(stream=data, filetype='pdf')
+    try:
+        for index in range(min(len(doc), max_pages)):
+            page = doc.load_page(index)
+            pix = page.get_pixmap(dpi=dpi, alpha=False)
+            handle, image_path = tempfile.mkstemp(prefix='zeekr-ocr-', suffix='.png')
+            os.close(handle)
+            try:
+                pix.save(image_path)
+                if tesseract:
+                    cmd = [tesseract, image_path, 'stdout', '--psm', '6']
+                    if language:
+                        cmd += ['-l', language]
+                    try:
+                        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+                    except subprocess.TimeoutExpired:
+                        proc = None
+                    if proc is None or proc.returncode != 0:
+                        # Language pack may be missing: retry with tesseract's default.
+                        proc = subprocess.run(
+                            [tesseract, image_path, 'stdout', '--psm', '6'],
+                            capture_output=True,
+                            text=True,
+                            timeout=90,
+                        )
+                    if proc.returncode == 0 and proc.stdout.strip():
+                        page_texts.append(proc.stdout)
+                else:
+                    if rapid_engine is None:
+                        module = _import_with_ocr_install('rapidocr_onnxruntime')
+                        rapid_engine = module.RapidOCR()
+                    result = rapid_engine(image_path)
+                    if isinstance(result, tuple):
+                        result = result[0]
+                    if result:
+                        lines = []
+                        for item in result:
+                            if isinstance(item, (list, tuple)) and len(item) >= 2 and item[1]:
+                                lines.append(str(item[1]))
+                        if lines:
+                            page_texts.append('\n'.join(lines))
+            finally:
+                try:
+                    os.unlink(image_path)
+                except OSError:
+                    pass
+    finally:
+        doc.close()
+    return '\n'.join(page_texts)
+
+
+def parse_invoice_pdf(data, sender='', subject='', filename='', timezone_name='Europe/Berlin', ocr=True):
+    raw_text = ''
+    extract_error = None
+    try:
+        raw_text = extract_pdf_text(data)
+    except Exception as exc:
+        extract_error = exc
+    parsed = None
+    parse_error = None
+    if raw_text.strip():
+        try:
+            parsed = parse_invoice_text(
+                raw_text, sender=sender, subject=subject, filename=filename, timezone_name=timezone_name
+            )
+        except Exception as exc:
+            parse_error = exc
+    compact_len = len(re.sub(r'\s+', '', raw_text))
+    needs_ocr = bool(
+        ocr
+        and (
+            parsed is None
+            or parsed.get('profile') != 'electra'
+            and (parsed.get('kwh') is None or parsed.get('cost') is None or compact_len < 30)
+        )
     )
+    ocr_error = None
+    if needs_ocr:
+        try:
+            ocr_text = ocr_pdf_text(data)
+            if ocr_text.strip():
+                ocr_parsed = parse_invoice_text(
+                    ocr_text, sender=sender, subject=subject, filename=filename, timezone_name=timezone_name
+                )
+                ocr_parsed['ocr'] = True
+                if parsed is None or (
+                    ocr_parsed.get('kwh') is not None and ocr_parsed.get('cost') is not None
+                ):
+                    parsed = ocr_parsed
+                else:
+                    parsed.setdefault('warnings', []).append('OCR text did not yield complete invoice data')
+                    parsed['ocr'] = True
+            else:
+                ocr_error = InvoiceError('OCR returned no text')
+        except Exception as exc:
+            ocr_error = exc
+    if parsed is None:
+        if ocr_error is not None:
+            raise InvoiceError(f'PDF text extraction/OCR failed: {ocr_error}') from ocr_error
+        if extract_error is not None:
+            raise InvoiceError(f'PDF text extraction failed: {extract_error}') from extract_error
+        if parse_error is not None:
+            raise parse_error
+        raise InvoiceError('empty invoice text')
+    if ocr_error is not None and not parsed.get('ocr'):
+        parsed.setdefault('warnings', []).append(f'OCR failed: {ocr_error}')
+    parsed['ocr'] = bool(parsed.get('ocr', False))
+    return parsed
 
 
 def parse_invoice_action(action, payload):
@@ -465,12 +614,19 @@ def parse_invoice_action(action, payload):
     sender = payload.get('from') or payload.get('sender') or ''
     subject = payload.get('subject') or ''
     filename = payload.get('filename') or ''
+    ocr = payload.get('ocr', True) is not False
     if action == 'invoice_parse':
+        pdf_path = payload.get('pdfPath')
         pdf_b64 = payload.get('pdfBase64')
-        if pdf_b64:
+        if pdf_path:
+            with open(pdf_path, 'rb') as handle:
+                raw = handle.read()
+            parsed = parse_invoice_pdf(raw, sender, subject, filename, timezone_name, ocr=ocr)
+            parsed['source'] = 'pdf-ocr' if parsed.get('ocr') else 'pdf'
+        elif pdf_b64:
             raw = base64.b64decode(pdf_b64)
-            parsed = parse_invoice_pdf(raw, sender, subject, filename, timezone_name)
-            parsed['source'] = 'pdf'
+            parsed = parse_invoice_pdf(raw, sender, subject, filename, timezone_name, ocr=ocr)
+            parsed['source'] = 'pdf-ocr' if parsed.get('ocr') else 'pdf'
         else:
             parsed = parse_invoice_text(payload.get('text') or '', sender, subject, filename, timezone_name)
             parsed['source'] = 'text'

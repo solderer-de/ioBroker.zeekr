@@ -659,9 +659,24 @@ def load_payload() -> tuple[str, dict]:
 INVOICE_ACTIONS = ('invoice_parse', 'invoice_fetch', 'invoice_mark')
 
 
+def _ensure_ocr_dependencies():
+    """Install the optional OCR stack (PyMuPDF, Pillow, RapidOCR) on demand."""
+    import subprocess
+    req_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'requirements-ocr.txt')
+    if not os.path.exists(req_file):
+        raise RuntimeError('requirements-ocr.txt is missing')
+    subprocess.check_call(
+        [sys.executable, '-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', req_file],
+        timeout=600,
+    )
+
+
 def _handle_invoice_action(action, payload):
     """Invoice parsing/IMAP actions do not need Zeekr credentials."""
-    needs_pdf = action == 'invoice_fetch' or (action == 'invoice_parse' and bool(payload.get('pdfBase64')))
+    payload = payload or {}
+    needs_pdf = action == 'invoice_fetch' or (
+        action == 'invoice_parse' and bool(payload.get('pdfBase64') or payload.get('pdfPath'))
+    )
     if needs_pdf:
         try:
             import pypdf  # noqa: F401
@@ -676,8 +691,10 @@ def _handle_invoice_action(action, payload):
             except ImportError as exc:
                 return {'ok': False, 'error': f'pypdf is not available: {exc}'}
     try:
-        from invoices import parse_invoice_action
-        return parse_invoice_action(action, payload)
+        import invoices
+
+        invoices.set_ocr_installer(_ensure_ocr_dependencies)
+        return invoices.parse_invoice_action(action, payload)
     except Exception as exc:
         return {'ok': False, 'error': f'{exc.__class__.__name__}: {exc}'}
 

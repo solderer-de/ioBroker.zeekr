@@ -85,5 +85,7 @@
   "Error folder": "Dossier des erreurs",
   "Check interval (minutes)": "Intervalle de vérification (minutes)",
   "Target vehicle VIN (optional)": "VIN du véhicule cible (optionnel)",
-  "Invoice timezone": "Fuseau horaire de la facture"
+  "Invoice timezone": "Fuseau horaire de la facture",
+  "Upload invoice PDFs (OCR)": "Importer des PDF de factures (OCR)",
+  "OCR for scanned PDFs": "OCR pour PDF scannés"
 }

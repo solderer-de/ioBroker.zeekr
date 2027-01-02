@@ -15,7 +15,7 @@ import re
 import ssl
 from email.utils import parsedate_to_datetime
 
-from invoices import InvoiceError, extract_pdf_text, parse_invoice_text
+from invoices import InvoiceError, parse_invoice_pdf, parse_invoice_text
 
 
 def _cfg(payload):
@@ -38,6 +38,7 @@ def _cfg(payload):
         'timezone': str(cfg.get('timezone') or payload.get('timezone') or 'Europe/Berlin'),
         'timeout': int(cfg.get('timeout') or 30),
         'limit': max(1, min(100, int(cfg.get('limit') or 50))),
+        'ocr': cfg.get('ocr', payload.get('ocr', True)) is not False,
     }
 
 
@@ -97,7 +98,7 @@ def _extract_message_parts(msg):
     return attachments, bodies
 
 
-def _parse_message(uid, raw, timezone_name):
+def _parse_message(uid, raw, timezone_name, ocr=True):
     msg = email.message_from_bytes(raw, policy=email.policy.default)
     subject = str(msg.get('Subject') or '')
     sender = str(msg.get('From') or '')
@@ -115,11 +116,15 @@ def _parse_message(uid, raw, timezone_name):
         try:
             if not data:
                 raise InvoiceError('empty PDF attachment')
-            text = extract_pdf_text(data)
-            parsed = parse_invoice_text(
-                text, sender=sender, subject=subject, filename=filename, timezone_name=timezone_name
+            parsed = parse_invoice_pdf(
+                data,
+                sender=sender,
+                subject=subject,
+                filename=filename,
+                timezone_name=timezone_name,
+                ocr=ocr,
             )
-            parsed['source'] = 'pdf'
+            parsed['source'] = 'pdf-ocr' if parsed.get('ocr') else 'pdf'
             parsed['filename'] = filename
             invoices.append(parsed)
         except Exception as exc:  # keep processing other attachments
@@ -207,7 +212,7 @@ def _invoice_fetch(payload, cfg):
                     {'uid': uid.decode(), 'from': '', 'subject': '', 'date': '', 'attachments': [], 'invoices': [], 'errors': ['empty message']}
                 )
                 continue
-            messages.append(_parse_message(uid.decode(), raw, cfg['timezone']))
+            messages.append(_parse_message(uid.decode(), raw, cfg['timezone'], ocr=cfg['ocr']))
         return {'ok': True, 'messages': messages}
     finally:
         if client is not None:

@@ -460,6 +460,19 @@
           "xl": 12,
           "text": "Optional IMAP invoice import. Forward invoices into a folder of an existing mailbox or dedicated inbox; PDFs are parsed automatically and uncertain results wait in invoicePending. See README."
         },
+        "_invoiceUpload": {
+          "type": "staticLink",
+          "xs": 12,
+          "sm": 12,
+          "md": 12,
+          "lg": 12,
+          "xl": 12,
+          "label": "Upload invoice PDFs (OCR)",
+          "href": "/adapter/zeekr/invoices.html",
+          "target": "_blank",
+          "button": true,
+          "variant": "outlined"
+        },
         "invoiceImapEnabled": {
           "type": "checkbox",
           "label": "Enable IMAP invoice import",
@@ -493,6 +506,16 @@
         "invoiceImapSecure": {
           "type": "checkbox",
           "label": "IMAP SSL/TLS",
+          "default": true,
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceOcrEnabled": {
+          "type": "checkbox",
+          "label": "OCR for scanned PDFs",
           "default": true,
           "xs": 12,
           "sm": 6,

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zeekr Invoice Upload</title>
+    <script src="../../lib/js/socket.io.js"></script>
+    <style>
+      body { margin: 0; padding: 20px; font-family: Arial, sans-serif; background: #f3f6fb; color: #17212b; }
+      .box { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+      h3 { margin-top: 0; }
+      .row { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+      label { font-weight: 600; }
+      input[type="text"] { padding: 8px 10px; border: 1px solid #c7d2e0; border-radius: 4px; }
+      .status { font-size: 13px; color: #5c6b82; min-height: 18px; }
+      .ok { color: #1a7f37; } .err { color: #b42318; }
+      progress { width: 100%; height: 10px; }
+      button { border: none; border-radius: 4px; padding: 10px 16px; cursor: pointer; font-weight: 600; background: #2d6cdf; color: #fff; }
+      button:disabled { background: #9db4d8; cursor: default; }
+      .hint { margin-top: 16px; font-size: 13px; color: #5c6b82; }
+      ul { padding-left: 18px; }
+      li { margin: 6px 0; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <h3>Zeekr Invoice Upload (PDF / OCR)</h3>
+      <p class="hint">
+        Upload invoice PDFs from this PC or phone (including scanned PDFs — OCR is used automatically when no text
+        layer is found). High-confidence invoices are imported directly; uncertain ones are queued for review in
+        <code>energy.invoicePending</code>. Nothing is extracted or converted manually.
+      </p>
+      <div class="row">
+        <label for="instance">Instance</label>
+        <input id="instance" type="text" value="zeekr.0" />
+      </div>
+      <div class="row">
+        <label for="files">Invoice PDFs</label>
+        <input id="files" type="file" accept=".pdf,application/pdf" multiple />
+      </div>
+      <div class="row">
+        <button id="uploadBtn" type="button" disabled>Upload &amp; import</button>
+        <progress id="progress" value="0" max="100"></progress>
+        <div class="status" id="status"></div>
+      </div>
+      <div class="row">
+        <label>Results</label>
+        <ul id="results"><li class="hint">No uploads yet.</li></ul>
+      </div>
+      <div class="row">
+        <button id="closeBtn" type="button" onclick="window.close()">Close</button>
+      </div>
+      <div class="hint">
+        The first scanned PDF may need extra OCR packages (installed once into the adapter Python environment).
+        This can take a little longer than text PDFs.
+      </div>
+    </div>
+    <script type="text/javascript">
+      var CHUNK_SIZE = 2046 * 1024;
+      var socket;
+      var busy = false;
+
+      function readChunk(file, start, end) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () {
+            var base64 = String(reader.result).split(',')[1] || '';
+            resolve(base64);
+          };
+          reader.onerror = function () { reject(new Error('cannot read file')); };
+          reader.readAsDataURL(file.slice(start, end));
+        });
+      }
+
+      function sendTo(instance, command, message, timeoutMs) {
+        return new Promise(function (resolve, reject) {
+          var done = false;
+          var timer = setTimeout(function () {
+            if (!done) {
+              done = true;
+              reject(new Error('timeout waiting for adapter response'));
+            }
+          }, timeoutMs || 600000);
+          try {
+            socket.emit('sendTo', instance, command, message, function (res) {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              if (res && res.ok === false) {
+                reject(new Error(res.error || 'failed'));
+              } else {
+                resolve(res);
+              }
+            });
+          } catch (err) {
+            if (!done) {
+              done = true;
+              clearTimeout(timer);
+              reject(err);
+            }
+          }
+        });
+      }
+
+      function setStatus(text, cls) {
+        var el = document.getElementById('status');
+        el.textContent = text;
+        el.className = 'status' + (cls ? ' ' + cls : '');
+      }
+
+      function addResult(text, cls) {
+        var ul = document.getElementById('results');
+        if (ul.firstChild && ul.firstChild.className === 'hint') {
+          ul.innerHTML = '';
+        }
+        var li = document.createElement('li');
+        li.textContent = text;
+        if (cls) li.className = cls;
+        ul.appendChild(li);
+      }
+
+      function createSocket() {
+        if (typeof io === 'function') return io();
+        if (window.io && typeof window.io.connect === 'function') return window.io.connect();
+        throw new Error('socket.io client unavailable');
+      }
+
+      try {
+        socket = createSocket();
+      } catch (e) {
+        setStatus('No connection to ioBroker: ' + e.message, 'err');
+      }
+      if (socket) {
+        socket.on('connect', function () {
+          document.getElementById('uploadBtn').disabled = false;
+          setStatus('Connected. Select one or more invoice PDFs.');
+        });
+        socket.on('connect_error', function () {
+          setStatus('Connection failed. Are you logged in to ioBroker?', 'err');
+        });
+      }
+
+      document.getElementById('uploadBtn').addEventListener('click', async function () {
+        if (busy) return;
+        var instance = document.getElementById('instance').value.trim() || 'zeekr.0';
+        var files = Array.from(document.getElementById('files').files || []);
+        if (!files.length) {
+          setStatus('Please select at least one PDF.', 'err');
+          return;
+        }
+        busy = true;
+        document.getElementById('uploadBtn').disabled = true;
+        try {
+          for (var i = 0; i < files.length; i += 1) {
+            var file = files[i];
+            var uploadId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            var total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+            var fileId = null;
+            for (var index = 0; index < total; index += 1) {
+              var start = index * CHUNK_SIZE;
+              var data = await readChunk(file, start, Math.min(file.size, start + CHUNK_SIZE));
+              var chunk = await sendTo(instance, 'uploadInvoiceChunk', {
+                uploadId: uploadId,
+                filename: file.name,
+                chunkIndex: index,
+                chunkTotal: total,
+                data: data,
+              }, 120000);
+              var pct = Math.round(((i + (index + 1) / total) / files.length) * 50);
+              document.getElementById('progress').value = pct;
+              setStatus('Uploading ' + file.name + ' (' + (i + 1) + '/' + files.length + '): chunk ' + (index + 1) + '/' + total);
+              if (chunk && chunk.complete) fileId = chunk.fileId;
+            }
+            if (!fileId) throw new Error('upload did not complete for ' + file.name);
+            setStatus('Parsing ' + file.name + ' (PDF/OCR)…');
+            var parsed = await sendTo(instance, 'parseInvoiceFile', {
+              fileId: fileId,
+              filename: file.name,
+            }, 600000);
+            document.getElementById('progress').value = Math.round(((i + 1) / files.length) * 100);
+            var label = file.name + ': ' + (parsed.message || (parsed.outcomes || []).map(function (o) { return o.outcome; }).join(', '));
+            addResult(label, parsed.ok === false ? 'err' : 'ok');
+          }
+          setStatus('Done.', 'ok');
+        } catch (err) {
+          setStatus('Upload/parse failed: ' + err.message, 'err');
+          addResult('Error: ' + err.message, 'err');
+        } finally {
+          busy = false;
+          document.getElementById('uploadBtn').disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

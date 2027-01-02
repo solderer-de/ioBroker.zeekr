@@ -85,5 +85,7 @@
   "Error folder": "Error folder",
   "Check interval (minutes)": "Check interval (minutes)",
   "Target vehicle VIN (optional)": "Target vehicle VIN (optional)",
-  "Invoice timezone": "Invoice timezone"
+  "Invoice timezone": "Invoice timezone",
+  "Upload invoice PDFs (OCR)": "Upload invoice PDFs (OCR)",
+  "OCR for scanned PDFs": "OCR for scanned PDFs"
 }

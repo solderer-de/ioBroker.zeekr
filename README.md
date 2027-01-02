@@ -282,8 +282,10 @@ The optional **Invoices** tab connects the adapter to a normal IMAP mailbox — 
 
 Minimal setup:
 1. Create a folder `Rechnungen` in any existing mailbox (or use a dedicated inbox) and add a one-time mail rule that moves charging invoices there (e.g. PDF attachments from charging providers). Leave them unread; the adapter reads UNSEEN messages in the configured folder.
-2. In the **Invoices** tab enter IMAP host/port/SSL, username and an app password (stored as protected/encrypted secret), source folder (`Rechnungen`), processed folder (`Processed`), error folder (`Error`), check interval (default 15 min), timezone (default `Europe/Berlin`) and optional target VIN (empty = first vehicle).
+2. In the **Invoices** tab enter IMAP host/port/SSL, username and an app password (stored as protected/encrypted secret), source folder (`Rechnungen`), processed folder (`Processed`), error folder (`Error`), check interval (default 15 min), timezone (default `Europe/Berlin`), optional target VIN (empty = first vehicle) and the **OCR for scanned PDFs** switch (default on).
 3. The adapter polls the folder independently of the car API and parses PDF attachments (requires `pypdf`, installed automatically into the adapter venv) or plain-text/HTML email bodies. Generic extraction reads invoice number, provider, kWh, gross total (EUR), charge start/end (or date) — provider profiles (Electra first) refine known layouts. German/English number and date formats are supported.
+4. **Upload without email/IMAP:** the Invoices tab links **Upload invoice PDFs (OCR)** (`/adapter/zeekr/invoices.html`). Select one or more PDFs from the PC or phone (including shared/downloaded app invoices); the adapter stores them in its instance `invoices/` folder (PDF header checked, max 25 MB), parses them with the same parser/OCR and feeds the same auto-import/review queue. No manual extraction or conversion.
+5. **OCR for scanned/image-only PDFs:** when text extraction yields no usable invoice data, the adapter renders up to 3 pages with PyMuPDF and OCRs them. It uses system `tesseract` if installed (German/English language packs recommended), otherwise the pip-installable RapidOCR backend from `requirements-ocr.txt` (`pymupdf`, `pillow`, `rapidocr_onnxruntime`). Those optional packages are installed on demand into the adapter venv on the first scanned PDF; text PDFs never need them.
 
 Processing rules:
 - High-confidence invoices are imported automatically as `measured` sessions: overlapping estimated sessions (±5 min) are replaced, or for date-only invoices a matching estimated session on that date (kWh within tolerance) supplies the times. Unknown invoices without a match are never guessed into statistics.
@@ -291,7 +293,7 @@ Processing rules:
 - Handled messages move to the processed folder; unparseable messages move to the error folder (or are only marked seen when no folder is configured). Nothing is deleted.
 - Duplicate delivery is idempotent via invoice number; an existing measured invoice with a different invoice number is never overwritten (the result is queued for review instead).
 - The manual `energy.importInvoice` JSON state and `editSession*` inputs remain available as fallback. The bridge action `invoice_parse` accepts `text` or `pdfBase64` for custom frontends.
-- Limitations: text-based PDFs (no OCR for scans yet), EUR invoices, one invoice per PDF/email body; monthly aggregate bills with multiple charge lines may need review or a provider profile. Provider-specific refinements are added as profiles without changing the generic extractor.
+- Limitations: OCR quality depends on scan resolution/language (only first 3 pages are OCRed), EUR invoices, one invoice per PDF/email body; monthly aggregate bills with multiple charge lines may need review or a provider profile. Provider-specific refinements are added as profiles without changing the generic extractor.
 
 ## ABRP upload
 

@@ -85,5 +85,7 @@
   "Error folder": "Папка ошибок",
   "Check interval (minutes)": "Интервал проверки (минуты)",
   "Target vehicle VIN (optional)": "VIN целевого авто (необязательно)",
-  "Invoice timezone": "Часовой пояс счета"
+  "Invoice timezone": "Часовой пояс счета",
+  "Upload invoice PDFs (OCR)": "Загрузить PDF счёта (OCR)",
+  "OCR for scanned PDFs": "OCR для сканированных PDF"
 }
