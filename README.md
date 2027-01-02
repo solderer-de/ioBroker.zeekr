@@ -199,14 +199,14 @@ The adapter creates a vehicle channel for each discovered vehicle with the follo
 - `status`: battery, range, odometer, charging power, speed, plug state, charging state, lock state, climate state, charge limit, tire pressures, GPS, 12V battery, central locking, doors/trunk open states, consumption, engine/maintenance states, and timestamps
 - `control`: command payload, service ID, send button, typed buttons (lock, climate, charge, windows, sunshade, lights), writable charge limit, climate temp/duration, charge/travel plan inputs, last command, and last result
 - `trips`: API trip count, last trip distance/start/end/duration/average speed/consumption, recent trip list (logbook, last 5 without coordinates), fetch status (`trips.fetchJson`: ok/total/payload keys — empty when the server sends nothing, e.g. on shared accounts, see above), plus the adapter-side logbook below
-- `energy`: last session, running month totals, standby drain, day/week aggregates, charge session history (`sessionsList`), per-session price override inputs (`nextSessionPrice`/`nextSessionName`, auto-reset after settle), metered-energy input (`nextSessionKwh`), retroactive correction inputs (`editSessionKwh`/`editSessionPrice`/`editSessionCost`/`editSessionTariff`), month cost split by tariff (`monthByTariff`)
+- `energy`: last session, running month totals, standby drain, day/week aggregates, charge session history (`sessionsList`), per-session price override inputs (`nextSessionPrice`/`nextSessionName`, auto-reset after settle), metered-energy input (`nextSessionKwh`), retroactive correction inputs (`editSessionKwh`/`editSessionPrice`/`editSessionCost`/`editSessionTariff`), invoice/session import (`importInvoice` JSON, auto-reset, result in `importInvoiceResult`), month cost split by tariff (`monthByTariff`)
 - `smartCharge`: cheapest-window decision state
 - `zones`: current named geo zone (`currentZone`) and last change time; `isHome` reflects the configured home zone
 - `batteryLog`: monthly odometer/range/SoC snapshots
 - `raw`: raw payloads from the bridge
 - `details`: additional metadata; `details.model` shows the configured vehicle model (Advanced tab) because the API exposes no model name
 
-Polling is adaptive: driving vehicles use `drivePollingInterval` (default 30s, min 30s, with hysteresis so short stops don't flap the timer), charging vehicles poll every 60s, idle ones at the configured interval. The alert webhook (rate-limited, 15 min cooldown, edge-triggered) fires on unexpected charging stops, finished charges, newly opened doors/lids, service due (≤ 30 days or ≤ 2000 km), tyre warnings and low 12V battery (< 12.0 V).
+Polling is adaptive: driving vehicles use `drivePollingInterval` (default 30s, min 30s, with hysteresis so short stops don't flap the timer), charging vehicles (`isCharging` or stationary positive `chargePower`) poll every 60s, idle ones at the configured interval. The alert webhook (rate-limited, 15 min cooldown, edge-triggered) fires on unexpected charging stops, finished charges, newly opened doors/lids, service due (≤ 30 days or ≤ 2000 km), tyre warnings and low 12V battery (< 12.0 V).
 
 ### Own logbook (works with any account)
 
@@ -233,14 +233,14 @@ Minimal dashboard with stock VIS widgets (`<id>` = device path, e.g. `zeekr.0.ve
 
 1. Numbers: `basic - Number` widgets bound to `<id>.energy.monthKwh` (unit kWh), `<id>.energy.monthCost` (€), `<id>.trips.ownMonthKm`, `<id>.trips.lastOwnDistanceKm`, `<id>.status.batteryLevel`, `<id>.status.rangeKm`.
 2. Tables: `basic - String (unescaped)` widgets bound to `<id>.energy.sessionsHtml` and `<id>.trips.ownHtml` — pre-rendered, update on every settle. For sortable/filterable tables use `vis-inventwo - JSON table` on `energy.sessionsList` / `trips.ownList` instead.
-3. Corrections: `basic - Input` widgets (write) bound to `<id>.energy.editSessionPrice` / `editSessionKwh` / `editSessionCost` / `editSessionTariff` — set values after the invoice arrives; the adapter applies them on the next poll and resets the inputs.
+3. Corrections: `basic - Input` widgets (write) bound to `<id>.energy.editSessionPrice` / `editSessionKwh` / `editSessionCost` / `editSessionTariff` for the last session, or `<id>.energy.importInvoice` (JSON) for any invoice/session — set the value after the invoice arrives; the adapter applies it on the next poll, resets the input and reports the outcome in `energy.importInvoiceResult`.
 4. Geo: `basic - ValueList HTML style` or map widget on `<id>.zones.currentZone`, numbers for `status.latitude` / `status.longitude`.
 
 ## Energy, costs and smart charging
 
 Each vehicle has an `energy` channel:
 
-- `sessionKwh`/`sessionCost`/`sessionTariff`/`sessionLossKwh`: last finished charging session. Charger-side energy covers battery gain **plus losses** (`charger = max(integrated power, gain / efficiency)`).
+- `sessionKwh`/`sessionCost`/`sessionTariff`/`sessionLossKwh`: last finished charging session. Charger-side energy covers battery gain **plus losses**: with charge-power samples at the active poll rate the trapezoidal power integral is authoritative (at least the battery gain); without power data it falls back to `max(integrated power, gain / efficiency)`.
 - `monthKwh`/`monthCost`/`monthLossKwh`: running month totals (survive restarts, reset each month).
 - `standbyMonthKwh`/`standbyMonthCost`: vampire drain while parked, priced at the default tariff.
 - `lastSession`: full detail as JSON.
@@ -255,13 +255,24 @@ Entries without location match everywhere; entries without `from`/`to` match any
 
 For one-off roaming prices, write `energy.nextSessionPrice` (€/kWh) and optionally `energy.nextSessionName` before/during the charge (VIS, script or Admin): the next settle uses the override instead of geo tariff/default and resets all three override states (`nextSessionPrice`, `nextSessionName`, `nextSessionKwh`) afterwards. The used price is stored per session in `lastSession`/`sessionsList`.
 
-Measured beats estimated: if you read the metered kWh off a public charger display (or the invoice later), write it to `energy.nextSessionKwh` — the settle uses it as charger energy instead of the reconstructed value (losses are recomputed from the stored battery gain when available). Without it the adapter integrates charge power over polls, or falls back to SoC gain ÷ efficiency.
+Measured beats estimated: if you read the metered kWh off a public charger display (or the invoice later), write it to `energy.nextSessionKwh` — the settle uses it as charger energy instead of the reconstructed value (losses are recomputed from the stored battery gain when available). Without it the adapter integrates charge power over polls (trapezoidal, primary when power samples exist at charging poll rate), or falls back to SoC gain ÷ efficiency.
 
-Corrections after the fact (the normal case on the road — ioBroker isn't available at the charger, and public chargers often bill later via app invoice): write the invoice values to `energy.editSessionKwh` / `energy.editSessionPrice` / `energy.editSessionCost` (invoice total wins and derives the unit price) / `energy.editSessionTariff` — the adapter applies them to the last session and recalculates history, day and (current-)month totals, then resets the edit states. Sessions from closed months update history only.
+Corrections after the fact: `energy.editSessionKwh` / `editSessionPrice` / `editSessionCost` (invoice total wins and derives the unit price) / `editSessionTariff` correct the **last** session — the adapter applies them and recalculates history, day and (current-)month totals, then resets the edit states. Sessions from closed months update history only.
+
+For any invoice/session (older sessions too, multiple invoices, pillar changes): write JSON to `energy.importInvoice` (object or array):
+
+```json
+{"invoice":["UN20270101-007422","UN20270101-007774"],"start":"2027-01-01T11:06:00Z","end":"2027-01-01T11:27:01Z","kwh":44.61,"cost":15.17,"pricePerKwh":0.34,"tariff":"Electra"}
+```
+
+- `start`/`end` are ISO timestamps with timezone; `kwh` is required, provide `cost` (or `total`) and optionally `pricePerKwh` (derived from cost/kWh when omitted); `tariff`/`provider` names the provider and becomes the tariff label.
+- Estimated sessions overlapping the invoice window (±5 minutes default, `matchMarginMin` 0–120) are replaced by one `measured` session with exact times, kWh and cost. Re-importing the same invoice number updates the existing session instead of duplicating it; already measured sessions with other invoices are never overwritten (the import fails with a message).
+- A pillar switch within one charging session: pass both invoice numbers as an array/`+`-joined and the summed kWh/cost — it stays one session.
+- Day, week, (current) month totals, `monthByTariff`, `sessionsList` and the session/HTML states update in the same poll; the input resets to empty and the outcome is written to `energy.importInvoiceResult`.
 
 `energy.monthByTariff` breaks the current month down per tariff/provider (`{"EnBW": {"kWh": …, "cost": …}}`) — the roaming overview without spreadsheet.
 
-Robustness rules: a session started via the `isCharging` flag settles after two idle polls, as soon as the car is unplugged, or when it drives off (public chargers often unplug right after charging); a charge missed between polls is reconstructed from a stationary SoC jump (>=1% while plugged, >=5% while unplugged, or >=10% on immediate drive-off); charging while plugged without the flag is detected after a >=1% rise within 15 min. Small SoC drift while parked unplugged is ignored. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values). Fragments less than 15 minutes apart merge back into one session record (e.g. switching pillars mid-session); energy, losses, battery energy and cost (kept in euro cents) are summed. SoC-based estimates cannot replace metered invoices — use the `editSession*`/`nextSessionKwh` inputs for the billed values. Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
+Robustness rules: a session starts via the `isCharging` flag, via stationary positive `chargePower` (public DC chargers sometimes keep `isCharging`/`pluggedIn` false; this also switches polling to 60 s), or is reconstructed from a stationary SoC jump (>=1% while plugged, >=5% while unplugged, or >=10% on immediate drive-off) when power is missing; charging while plugged without the flag is detected after a >=1% rise within 15 min. A session settles after two idle polls, as soon as the car is unplugged, or when it drives off (public chargers often unplug right after charging). Small SoC drift while parked unplugged is ignored. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values); among parked samples the trapezoidal power integral is used. Fragments less than 15 minutes apart merge back into one session record (e.g. switching pillars mid-session); energy, losses, battery energy and cost (kept in euro cents) are summed. SoC-based estimates cannot replace metered invoices — use `importInvoice` for the billed values and `editSession*`/`nextSessionKwh` for quick corrections. Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
 
 `isHome` reflects the configured home zone. With `smartChargeEnabled` and a departure time, the adapter starts/pauses charging via `RCS` so the car charges in the cheapest matching window before departure (`smartCharge.state` shows `charge`/`wait`/`idle`).
 
@@ -385,11 +396,6 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 - [wysie](https://github.com/wysie) for the [Zeekr key extractor](https://github.com/wysie/zeekr_key_extractor)
 
 ## Changelog
-
-### Unreleased
-
-- Charge detection fix: sessions settle when unplugged or driving off; missed short DC charges are reconstructed from SoC jumps (>=1% plugged, >=5% unplugged, >=10% drive-off); stationary SoC drift creates no phantom sessions
-- Merged charging fragments add battery energy correctly and keep session costs rounded to euro cents
 
 ### 0.1.84
 

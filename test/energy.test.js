@@ -36,6 +36,49 @@ test('session settle splits charger energy, battery gain and losses', () => {
     assert.equal(res.cost, Math.round(res.chargerKwh * 0.25 * 1000) / 1000);
 });
 
+test('power integration is trapezoidal and trusted when preferPower is set', () => {
+    const t0 = Date.UTC(2026, 0, 1, 12, 0);
+    const ramp = [
+        { ts: t0, chargePowerKw: 0, batteryLevelPct: 20 },
+        { ts: t0 + 60000, chargePowerKw: 120, batteryLevelPct: 20.1 },
+        { ts: t0 + 120000, chargePowerKw: 60, batteryLevelPct: 20.2 },
+    ];
+    const integrated = E.integrateSession(ramp);
+    // Intervals: avg(0,120)=60 kW for 1 min + avg(120,60)=90 kW for 1 min = 2.5 kWh.
+    assert.ok(Math.abs(integrated.energyKwh - 2.5) < 1e-9, String(integrated.energyKwh));
+    const trusted = E.settleSession({
+        polls: ramp,
+        capacityKwh: 100,
+        efficiencyPct: 88,
+        pricePerKwh: 0.34,
+        preferPower: true,
+    });
+    assert.equal(trusted.chargerKwh, 2.5);
+    assert.equal(trusted.batteryKwh, 0.2);
+    assert.equal(trusted.lossKwh, 2.3);
+    assert.equal(trusted.cost, 0.85);
+
+    // Power integral below the SoC gain is lifted to the battery gain (loss 0),
+    // not to gain / efficiency; fallback keeps gain / efficiency.
+    const short = [
+        { ts: t0, chargePowerKw: 120, batteryLevelPct: 20 },
+        { ts: t0 + 60000, chargePowerKw: 120, batteryLevelPct: 23 },
+    ];
+    const trustedShort = E.settleSession({
+        polls: short,
+        capacityKwh: 100,
+        efficiencyPct: 88,
+        pricePerKwh: 0.34,
+        preferPower: true,
+    });
+    assert.equal(trustedShort.chargerKwh, 3);
+    assert.equal(trustedShort.lossKwh, 0);
+    assert.equal(trustedShort.cost, 1.02);
+    const fallback = E.settleSession({ polls: short, capacityKwh: 100, efficiencyPct: 88, pricePerKwh: 0.34 });
+    assert.equal(fallback.chargerKwh, 3.409);
+    assert.equal(fallback.cost, 1.16);
+});
+
 test('smart charge waits for cheap window, charges when forced', () => {
     const tariffs = E.parseTariffs([
         { name: 'night', pricePerKwh: 0.2, from: '22:00', to: '06:00' },

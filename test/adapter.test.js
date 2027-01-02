@@ -3156,6 +3156,7 @@ test('logbook lists are newest-first, legacy order migrates on restore', async (
     await adapter.trackOwnTrips([car(104, 0, 79)]);
     await adapter.trackOwnTrips([car(104, 0, 79)]);
     await adapter.trackOwnTrips([car(104, 0, 79)]);
+    await new Promise(resolve => setTimeout(resolve, 2));
     await adapter.trackOwnTrips([car(110, 30, 78)]);
     await adapter.trackOwnTrips([car(116, 30, 77)]);
     await adapter.trackOwnTrips([car(116, 0, 77)]);
@@ -3294,7 +3295,7 @@ test('robust charge detection via SoC rise without isCharging flag', async () =>
         engineStatus: 'off',
         latitude: 51.3,
         longitude: 12.38,
-        chargePower: 11,
+        chargePower: isCharging ? 11 : 0,
     });
 
     await adapter.trackEnergy([car(50, false)]);
@@ -3397,4 +3398,142 @@ test('small SoC drift while parked unplugged is not a phantom charge', async () 
     }
     const sessions = JSON.parse(adapter._states.get('vehicles.vdrift.energy.sessionsList').val);
     assert.equal(sessions.length, 0, JSON.stringify(sessions));
+});
+
+test('positive chargePower starts a session even when isCharging and pluggedIn are false', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-power-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    assert.equal(ZeekrAdapter.isVehicleChargingByPower({ chargePower: 11 }), true);
+    assert.equal(ZeekrAdapter.isVehicleChargingByPower({ chargePower: 0.05 }), false);
+    assert.equal(ZeekrAdapter.isVehicleChargingByPower({ chargePower: null }), false);
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100, defaultPricePerKwh: 0.34 };
+    const car = (level, power) => ({
+        vin: 'VPOWER',
+        name: 'Car',
+        batteryLevel: level,
+        isCharging: false,
+        pluggedIn: false,
+        chargePower: power,
+        currentSpeed: 0,
+        engineStatus: 'off',
+        odometerKm: 500,
+        latitude: 51.3,
+        longitude: 12.38,
+    });
+    await adapter.trackEnergy([car(20, 120)]);
+    await adapter.trackEnergy([car(22, 120)]);
+    // Power drops to 0 (still unplugged flag false) -> immediate settle.
+    await adapter.trackEnergy([car(23, 0)]);
+    const sessions = JSON.parse(adapter._states.get('vehicles.vpower.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    assert.ok(sessions[0].kwh > 0, JSON.stringify(sessions[0]));
+    assert.equal(sessions[0].tariff, 'default');
+});
+
+test('invoice import replaces overlapping estimated session and is idempotent', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-invoice-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const E = require('../lib/energy');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100, chargingEfficiencyPct: 88 };
+    const now = new Date();
+    const localIso = (h, m) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0).toISOString();
+    const auto = {
+        vin: 'VIMP',
+        startTime: localIso(10, 2),
+        endTime: localIso(10, 23),
+        kwh: 50.071,
+        cost: 17.02,
+        tariff: 'default',
+        pricePerKwh: 0.34,
+        lossKwh: 8.071,
+        batteryKwh: 9.3,
+    };
+    const history = await adapter.ensureEnergyHistory();
+    const dayKey = E.dayKeyLocal(new Date(auto.endTime));
+    history.days[dayKey] = {
+        kwh: 50.071,
+        cost: 17.02,
+        lossKwh: 8.071,
+        tripKm: 123,
+        tripCount: 2,
+        tripUsedKwh: 10,
+        tripCost: 3.4,
+        tariffs: { default: { kwh: 50.071, cost: 17.02 } },
+    };
+    history.sessions = [auto];
+    await adapter.persistEnergyHistory();
+    await adapter.setStateAsync('vehicles.vimp.energy.monthKwh', 50.071, true);
+    await adapter.setStateAsync('vehicles.vimp.energy.monthCost', 17.02, true);
+    await adapter.setStateAsync('vehicles.vimp.energy.monthLossKwh', 8.071, true);
+    const payload = {
+        invoice: ['UN20270101-007422', 'UN20270101-007774'],
+        start: localIso(10, 0),
+        end: localIso(10, 21),
+        kwh: 44.61,
+        cost: 15.17,
+        pricePerKwh: 0.34,
+        tariff: 'Electra',
+    };
+    await adapter.setStateAsync('vehicles.vimp.energy.importInvoice', JSON.stringify(payload), false);
+    await adapter.applyInvoiceImport('vehicles.vimp', 'VIMP', E);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.importInvoice').val, '');
+    assert.match(adapter._states.get('vehicles.vimp.energy.importInvoiceResult').val, /Invoice import ok/);
+    let sessions = JSON.parse(adapter._states.get('vehicles.vimp.energy.sessionsList').val);
+    assert.equal(sessions.length, 1, JSON.stringify(sessions));
+    assert.equal(sessions[0].kwh, 44.61);
+    assert.equal(sessions[0].cost, 15.17);
+    assert.equal(sessions[0].tariff, 'Electra');
+    assert.equal(sessions[0].pricePerKwh, 0.34);
+    assert.equal(sessions[0].measured, true);
+    assert.equal(sessions[0].invoice, 'UN20270101-007422+UN20270101-007774');
+    assert.equal(sessions[0].startTime, payload.start);
+    assert.equal(sessions[0].endTime, payload.end);
+    // Battery energy comes from the replaced estimate (kwh - loss), clamped to invoice kWh.
+    assert.equal(sessions[0].batteryKwh, 42);
+    assert.equal(sessions[0].lossKwh, 2.61);
+    const day = (await adapter.ensureEnergyHistory()).days[dayKey];
+    assert.equal(day.kwh, 44.61);
+    assert.equal(day.cost, 15.17);
+    assert.equal(day.lossKwh, 2.61);
+    assert.equal(day.tripKm, 123);
+    assert.deepEqual(day.tariffs, { Electra: { kwh: 44.61, cost: 15.17 } });
+    assert.equal(adapter._states.get('vehicles.vimp.energy.monthKwh').val, 44.61);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.monthCost').val, 15.17);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.monthLossKwh').val, 2.61);
+    assert.deepEqual(JSON.parse(adapter._states.get('vehicles.vimp.energy.monthByTariff').val), {
+        Electra: { kwh: 44.61, cost: 15.17 },
+    });
+    assert.equal(adapter._states.get('vehicles.vimp.energy.sessionKwh').val, 44.61);
+
+    // Re-importing the same invoice replaces it instead of duplicating.
+    await adapter.setStateAsync('vehicles.vimp.energy.importInvoice', JSON.stringify(payload), false);
+    await adapter.applyInvoiceImport('vehicles.vimp', 'VIMP', E);
+    sessions = JSON.parse(adapter._states.get('vehicles.vimp.energy.sessionsList').val);
+    assert.equal(sessions.length, 1);
+    assert.equal((await adapter.ensureEnergyHistory()).days[dayKey].kwh, 44.61);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.monthKwh').val, 44.61);
+
+    // Updated total for the same invoice flows into day/month totals.
+    await adapter.setStateAsync('vehicles.vimp.energy.importInvoice', JSON.stringify({ ...payload, cost: 16 }), false);
+    await adapter.applyInvoiceImport('vehicles.vimp', 'VIMP', E);
+    sessions = JSON.parse(adapter._states.get('vehicles.vimp.energy.sessionsList').val);
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0].cost, 16);
+    assert.equal((await adapter.ensureEnergyHistory()).days[dayKey].cost, 16);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.monthCost').val, 16);
+
+    // Invalid JSON is rejected, resets the input and leaves history untouched.
+    await adapter.setStateAsync('vehicles.vimp.energy.importInvoice', '{bad', false);
+    await adapter.applyInvoiceImport('vehicles.vimp', 'VIMP', E);
+    assert.match(adapter._states.get('vehicles.vimp.energy.importInvoiceResult').val, /Invoice import failed/);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.importInvoice').val, '');
+    assert.equal(JSON.parse(adapter._states.get('vehicles.vimp.energy.sessionsList').val).length, 1);
 });
