@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "zeekr",
-    "version": "0.1.85",
+    "version": "1.0.0",
     "titleLang": {
       "en": "Zeekr",
       "de": "Zeekr",
@@ -83,6 +83,19 @@
       }
     ],
     "news": {
+      "1.0.0": {
+        "en": "Version 1.0: complete invoice workflow (IMAP with OAuth2, UID tracking, keyword filters and webhook notifications; PDF/image OCR via pypdfium2; review UI), installation status and self-repair, charge-session calibration, and departure schedules with presets and comfort controls (openzeekr PR #104).",
+        "de": "Version 1.0: vollständiger Rechnungs-Workflow (IMAP mit OAuth2, UID-Verfolgung, Keyword-Filter und Webhook-Benachrichtigungen; PDF-/Bild-OCR über pypdfium2; Prüfoberfläche), Installationsstatus mit Selbstreparatur, Lade-Sitzungs-Kalibrierung und Abfahrtspläne mit Presets und Komfortsteuerung (openzeekr PR #104).",
+        "ru": "Версия 1.0: полный процесс работы со счетами (IMAP с OAuth2, отслеживанием UID, фильтрами по ключевым словам и уведомлениями через webhook; OCR PDF/изображений через pypdfium2; интерфейс проверки), статус установки с самовосстановлением, калибровка сессий зарядки и расписания отправлений с пресетами и управлением комфортом (openzeekr PR #104).",
+        "pt": "Versão 1.0: fluxo completo de faturas (IMAP com OAuth2, rastreamento de UID, filtros por palavra-chave e notificações por webhook; OCR de PDF/imagens via pypdfium2; interface de revisão), estado da instalação com autorreparo, calibração de sessões de carga e planos de partida com presets e controlos de conforto (openzeekr PR #104).",
+        "nl": "Versie 1.0: volledige factuurworkflow (IMAP met OAuth2, UID-tracking, trefwoordfilters en webhookmeldingen; PDF-/afbeeldings-OCR via pypdfium2; controle-UI), installatiestatus met zelfherstel, kalibratie van laadsessies en vertrekplannen met presets en comfortbediening (openzeekr PR #104).",
+        "fr": "Version 1.0 : workflow complet des factures (IMAP avec OAuth2, suivi UID, filtres par mots-clés et notifications webhook ; OCR PDF/images via pypdfium2 ; interface de vérification), état d’installation avec auto-réparation, calibration des sessions de charge et plans de départ avec préréglages et commandes de confort (openzeekr PR #104).",
+        "it": "Versione 1.0: flusso completo fatture (IMAP con OAuth2, tracciamento UID, filtri per parole chiave e notifiche webhook; OCR PDF/immagini tramite pypdfium2; interfaccia di revisione), stato installazione con autoriparazione, calibrazione delle sessioni di ricarica e piani di partenza con preset e controlli comfort (openzeekr PR #104).",
+        "es": "Versión 1.0: flujo completo de facturas (IMAP con OAuth2, seguimiento de UID, filtros por palabras clave y notificaciones por webhook; OCR de PDF/imágenes mediante pypdfium2; interfaz de revisión), estado de instalación con autorreparación, calibración de sesiones de carga y planes de salida con preajustes y controles de confort (openzeekr PR #104).",
+        "pl": "Wersja 1.0: pełny obieg faktur (IMAP z OAuth2, śledzeniem UID, filtrami słów kluczowych i powiadomieniami webhook; OCR PDF/obrazów przez pypdfium2; interfejs przeglądu), status instalacji z samonaprawą, kalibracja sesji ładowania i plany wyjazdów z presetami i sterowaniem komfortem (openzeekr PR #104).",
+        "uk": "Версія 1.0: повний обіг рахунків (IMAP з OAuth2, відстеженням UID, фільтрами ключових слів і сповіщеннями webhook; OCR PDF/зображень через pypdfium2; інтерфейс перевірки), статус встановлення із самовідновленням, калібрування сесій заряджання та розклади відправлень із пресетами й керуванням комфортом (openzeekr PR #104).",
+        "zh-cn": "版本 1.0：完整的发票流程（支持 OAuth2 的 IMAP、UID 跟踪、关键词过滤和 Webhook 通知；通过 pypdfium2 进行 PDF/图片 OCR；审核界面）、带自修复的安装状态、充电会话校准，以及带预设和舒适控制的出发计划（openzeekr PR #104）。"
+      },
       "0.1.85": {
         "en": "Charge detection: fast 60 s power-based polling, trapezoidal power integration, missed DC charges reconstructed, phantom sessions removed. Invoice import: IMAP mailbox or PDF upload (OCR for scans), generic parser plus Electra profile, automatic matching and review queue; all dependencies are installed automatically at adapter installation.",
         "de": "Ladeerkennung: schnelles 60-s-Polling per Ladeleistung, trapezförmige Leistungsintegration, verpasste DC-Ladungen rekonstruiert, Phantom-Sessions entfernt. Rechnungsimport: IMAP-Postfach oder PDF-Upload (OCR für Scans), generischer Parser plus Electra-Profil, automatische Zuordnung und Prüfliste; alle Abhängigkeiten werden bei der Adapter-Installation automatisch installiert.",
@@ -160,19 +173,6 @@
         "pl": "Statystyki ładowania utwardzone: stany sesji przetrwają odpytywania, szum SoC bez kabla nie tworzy sesji-widm, przestarzałe odpytywania nie dzielą ładowań, zmiana miesiąca zeruje sumy.",
         "uk": "Статистика зарядки укріплена: стани переживають опитування, шум SoC без кабелю не створює фантомних сесій, застарілі опитування не дроблять зарядку, зміна місяця обнуляє підсумки.",
         "zh-cn": "充电统计加固：会话状态在轮询后保留，未插枪SoC噪声不再产生幻影会话，过时轮询不再拆分充电，月份切换重置累计。"
-      },
-      "0.1.79": {
-        "en": "VIS data layer: today/week aggregates, session history list, trip costs, month efficiency; alerts for service, tyres, 12V and finished charging; battery SoH; named geo zones; logbook CSV export.",
-        "de": "VIS-Datenebene: Heute/Woche-Aggregate, Session-Verlauf, Fahrtkosten, Monatseffizienz; Meldungen für Service, Reifen, 12V und fertige Ladung; Batterie-SoH; benannte Geo-Zonen; Fahrtenbuch-CSV-Export.",
-        "ru": "Данные для VIS: агрегаты день/неделя, история сессий, стоимость поездок, эффективность за месяц; оповещения о ТО, шинах, 12В и конце зарядки; SoH батареи; геозоны; экспорт CSV.",
-        "pt": "Camada VIS: agregados dia/semana, histórico de sessões, custos de viagem, eficiência mensal; alertas de serviço, pneus, 12V e carga concluída; SoH; geozonas; exportação CSV.",
-        "nl": "VIS-datalaag: dag/week-aggregaten, sessiehistorie, ritkosten, maandefficiëntie; meldingen voor service, banden, 12V en voltooide lading; accu-SoH; geozones; CSV-export.",
-        "fr": "Couche VIS : agrégats jour/semaine, historique des sessions, coûts des trajets, efficacité mensuelle ; alertes service, pneus, 12V et charge terminée ; SoH ; géozones ; export CSV.",
-        "it": "Livello VIS: aggregati giorno/settimana, cronologia sessioni, costi viaggi, efficienza mensile; avvisi tagliando, gomme, 12V e ricarica completata; SoH; geozone; export CSV.",
-        "es": "Capa VIS: agregados día/semana, historial de sesiones, costes de viaje, eficiencia mensual; avisos de servicio, neumáticos, 12V y carga completa; SoH; geozonas; exportación CSV.",
-        "pl": "Warstwa VIS: agregaty dzień/tydzień, historia sesji, koszty tras, efektywność miesięczna; alerty serwis, opony, 12V i koniec ładowania; SoH; geostrefy; eksport CSV.",
-        "uk": "Рівень VIS: агрегати день/тиждень, історія сесій, вартість поїздок, ефективність за місяць; сповіщення про ТО, шини, 12В і завершення зарядки; SoH; геозони; експорт CSV.",
-        "zh-cn": "VIS数据层：日/周汇总、会话历史、行程成本、月度效率；保养、轮胎、12V和充电完成提醒；电池SoH；命名地理围栏；行程CSV导出。"
       }
     }
   },

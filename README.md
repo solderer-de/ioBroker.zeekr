@@ -461,6 +461,16 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 
 ## Changelog
 
+### 1.0.0
+
+- Invoices admin tab is now a complete workflow page: IMAP/upload/review/status, pending table with editable kWh/cost/tariff/start/end and Approve/Reject, "Check inbox now", "Test IMAP" and vehicle selection
+- Universal IMAP invoice import: UIDVALIDITY + lastUid tracking (processes read and unread messages, resets on UIDVALIDITY change), OAuth2/XOAUTH2 (token URL, client id/secret, refresh token), modified UTF-7 folder encoding, optional From/Subject keyword filter, webhook notifications for pending invoices and throttled errors, image attachments (JPG/PNG/WebP) via OCR, provider → VIN routing
+- Invoice parsing/OCR hardening: replaced AGPL PyMuPDF with permissive `pypdfium2` (300 dpi, grayscale + autocontrast, up to 3 pages), pinned all OCR/transitive versions in `requirements-ocr.txt`, clear error for password-protected PDFs, OCR-tolerant invoice-number fallback (including Electra), non-EUR invoices are flagged and queued for review instead of being treated as euro, upload folder retention (newest 100 PDFs)
+- Installation: `deps_status` and `info.pythonReady`/`info.ocrReady`/`info.installStatus`/`info.installLastError`; startup check repairs a skipped install hook; `onReady` now preserves all invoice/OAuth/filter settings (previously dropped during config normalisation)
+- Charging: configurable `chargePollingInterval` (default 30 s while charging), 500 kW power-spike guard, rolling `energy.calibrationRatio` (invoice kWh ÷ estimated kWh), provider → vehicle mapping for invoice routing
+- Departure schedules (openzeekr PR #104 features): new messages `getDeparturePlans`, `saveDeparturePlan`, `deleteDeparturePlan` using the V2 travel-plan API — presets Summer/Winter/Custom, 16–28 °C cabin range, per-seat heating/ventilation levels 0–3, steering-wheel heat, battery maintenance, Once/Cycle with weekday selection, real upcoming anchor dates, five departure slots (disabled plans keep their slot), validation; legacy `setTravelPlan` now forwards `scheduleList`/`timerId`
+- Tooling/cleanup: CI matrix Linux + Windows only (no dropped macOS runners), all lint warnings resolved, copyright 2026-2027, README changelog trimmed and moved to `CHANGELOG_OLD.md`, new departure/unit tests (164 total)
+
 ### 0.1.85
 
 - Charge detection overhaul: stationary positive `chargePower` starts a session and switches polling to 60 s even when `isCharging`/`pluggedIn` stay false; power samples are integrated trapezoidally (SoC gain only as lower bound) with SoC/efficiency fallback; missed short DC charges are reconstructed from SoC jumps; sessions settle on unplug/drive-off; small stationary SoC drift creates no phantom sessions
