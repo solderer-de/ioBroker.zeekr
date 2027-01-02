@@ -16,7 +16,8 @@ This repository contains an ioBroker adapter for [Zeekr electric vehicles](https
 - Adapter-side driving logbook (`trips.own*`, works with shared accounts), charge session evaluation with roaming tariffs (`energy.*`), day/week/month aggregates and CSV export for VIS and spreadsheets
 - Named geo zones, adaptive polling (fast while driving), and webhook alerts (charge finished/interrupted, service due, tyre warning, low 12V)
 - Health and alert states such as `info.health`, `info.alertCount`, and `info.lastSuccessfulUpdate`
-- Automatic bootstrap of a local Python runtime and Zeekr dependency on first use
+- Automatic install-time setup of the local Python runtime, Zeekr API client, PDF parser and OCR stack (no manual pip or admin step)
+- Universal charging-invoice import: optional IMAP mailbox or PDF upload with OCR for scans, generic parser plus provider profiles (Electra first), automatic session matching and review queue — all parsing runs locally
 
 ## Requirements
 
@@ -40,6 +41,8 @@ npm test
 ## Installation
 
 Install the adapter from the ioBroker repositories: open the Admin UI, go to Adapters, search for `Zeekr` and install it. Afterwards create a new instance and configure it (see below).
+
+During installation the ioBroker installer runs the adapter's install hook (`common.install` → `node main.js --install`): it creates the local Python venv and installs all Python/OCR requirements automatically. On Debian/Ubuntu, `common.osDependencies` lets the ioBroker installer add missing `python3`/`python3-venv` OS packages when sudo is available. No manual `pip install`, OCR setup or upload step is needed before using invoices.
 
 If the adapter misbehaves after an update, run `iobroker fix` on the host.
 
@@ -175,6 +178,7 @@ The adapter exposes the following configuration fields:
 - `secretsBackupPath` (optional, empty = `secrets-backup.json` in the instance data folder)
 - `extractRegion`
 - `debug` (boolean)
+- `invoiceImapEnabled`, `invoiceImapHost`, `invoiceImapPort`, `invoiceImapSecure`, `invoiceImapUser`, `invoiceImapPassword` (protected/encrypted app password), `invoiceImapFolder`, `invoiceImapProcessedFolder`, `invoiceImapErrorFolder`, `invoiceImapIntervalMin`, `invoiceImapVehicle`, `invoiceOcrEnabled`, `invoiceTimezone` — optional invoice import settings, see [Invoice import](#invoice-import-imap)
 
 ### Shared account trade-off
 
@@ -290,8 +294,9 @@ Processing rules:
 - Uncertain or incomplete results are queued in `<vehicle>.energy.invoicePending` (JSON array). Approve/reject a queued entry by writing `{"id":"<invoice>","action":"approve"}` or `{"action":"reject"}` to `<vehicle>.energy.invoicePendingAction`; optional `start`, `end`, `kwh`, `cost`, `tariff` override parsed values. The outcome is shown in `energy.importInvoiceResult`.
 - Handled messages move to the processed folder; unparseable messages move to the error folder (or are only marked seen when no folder is configured). Nothing is deleted.
 - Duplicate delivery is idempotent via invoice number; an existing measured invoice with a different invoice number is never overwritten (the result is queued for review instead).
-- The manual `energy.importInvoice` JSON state and `editSession*` inputs remain available as fallback. The bridge action `invoice_parse` accepts `text` or `pdfBase64` for custom frontends.
+- The manual `energy.importInvoice` JSON state and `editSession*` inputs remain available as fallback. The bridge action `invoice_parse` accepts `text`, `pdfBase64` or `pdfPath` (plus optional `ocr: false`) for custom frontends.
 - Limitations: OCR quality depends on scan resolution/language (only first 3 pages are OCRed), EUR invoices, one invoice per PDF/email body; monthly aggregate bills with multiple charge lines may need review or a provider profile. Provider-specific refinements are added as profiles without changing the generic extractor.
+- Privacy/network: invoice parsing, OCR, matching and statistics run entirely locally inside the adapter. No cloud OCR, LLM or other processing service is called; no invoice data is uploaded. Only the configured IMAP server is contacted for delivery (use your own Mailcow/server or an existing mailbox), and Python packages are fetched from PyPI once during adapter installation so runtime needs no downloads. `tesseract` is optional (local system binary); otherwise RapidOCR runs locally on ONNX models shipped inside its package.
 
 ## ABRP upload
 
@@ -413,6 +418,17 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 - [wysie](https://github.com/wysie) for the [Zeekr key extractor](https://github.com/wysie/zeekr_key_extractor)
 
 ## Changelog
+
+### 0.1.85
+
+- Charge detection overhaul: stationary positive `chargePower` starts a session and switches polling to 60 s even when `isCharging`/`pluggedIn` stay false; power samples are integrated trapezoidally (SoC gain only as lower bound) with SoC/efficiency fallback; missed short DC charges are reconstructed from SoC jumps; sessions settle on unplug/drive-off; small stationary SoC drift creates no phantom sessions
+- Merged charge fragments now add battery energy correctly and keep session costs rounded to euro cents
+- Universal invoice import (`energy.importInvoice`): exact invoice kWh/cost/price/tariff/start/end for any session, idempotent by invoice number, overlap or date+kWh matching against estimated sessions, review queue (`energy.invoicePending`/`invoicePendingAction`), automatic day/week/month and `monthByTariff` updates
+- Optional IMAP invoice import (Invoices admin tab): watches an existing mailbox folder or dedicated inbox via IMAP SSL, parses PDF attachments or email bodies, generic extractor for arbitrary providers (German/English numbers and dates) plus Electra profile (location, charge period, pillar-change sessions), moves handled mail to processed/error folders or marks it seen
+- Invoice upload page (`/adapter/zeekr/invoices.html`): select one or more PDFs from PC or phone (chunked, max 25 MB each, PDF validation), same parser/OCR/review queue, stored in the instance `invoices/` folder
+- OCR for scanned/image-only PDFs: PyMuPDF page rendering plus local RapidOCR (models bundled) or system `tesseract`; up to 3 pages, no cloud service; optional `requirements-ocr.txt`
+- Zero-effort installation: `common.install` hook preinstalls the Python venv, `zeekr-ev-api`, `pypdf` and OCR packages at adapter installation; `common.osDependencies` declares `python3`/`python3-venv` on Linux; the npm package ships all scripts and requirements; requires Node.js 22+ (`@iobroker/adapter-core` 4.0.0)
+- Admin/i18n and README updated for the Invoices tab, upload page and all new states/settings
 
 ### 0.1.84
 

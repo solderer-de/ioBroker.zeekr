@@ -1,6 +1,6 @@
 {
   "name": "iobroker.zeekr",
-  "version": "0.1.84",
+  "version": "0.1.85",
   "description": "ioBroker adapter for Zeekr electric vehicles",
   "author": "solderer-de <hagen_sc@web.de>",
   "license": "MIT",
@@ -15,13 +15,15 @@
   ],
   "files": [
     "admin",
-    "lib",
+    "lib/*.js",
+    "lib/*.py",
+    "lib/extractor",
     "main.js",
     "io-package.json",
     "requirements.txt",
+    "requirements-ocr.txt",
     "LICENSE",
-    "README.md",
-    "requirements-ocr.txt"
+    "README.md"
   ],
   "repository": {
     "type": "git",

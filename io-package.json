@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "zeekr",
-    "version": "0.1.84",
+    "version": "0.1.85",
     "titleLang": {
       "en": "Zeekr",
       "de": "Zeekr",
@@ -83,6 +83,19 @@
       }
     ],
     "news": {
+      "0.1.85": {
+        "en": "Charge detection: fast 60 s power-based polling, trapezoidal power integration, missed DC charges reconstructed, phantom sessions removed. Invoice import: IMAP mailbox or PDF upload (OCR for scans), generic parser plus Electra profile, automatic matching and review queue; all dependencies are installed automatically at adapter installation.",
+        "de": "Ladeerkennung: schnelles 60-s-Polling per Ladeleistung, trapezförmige Leistungsintegration, verpasste DC-Ladungen rekonstruiert, Phantom-Sessions entfernt. Rechnungsimport: IMAP-Postfach oder PDF-Upload (OCR für Scans), generischer Parser plus Electra-Profil, automatische Zuordnung und Prüfliste; alle Abhängigkeiten werden bei der Adapter-Installation automatisch installiert.",
+        "ru": "Обнаружение зарядки: быстрый опрос каждые 60 с по мощности, трапециевидное интегрирование, восстановление пропущенных DC-зарядок, без фантомных сессий. Импорт счетов: IMAP-ящик или загрузка PDF (OCR для сканов), универсальный парсер плюс профиль Electra, автоматическое сопоставление и очередь проверки; все зависимости устанавливаются при установке адаптера.",
+        "pt": "Deteção de carga: polling rápido de 60 s pela potência, integração trapezoidal, cargas DC perdidas reconstruídas, sem sessões fantasma. Importação de faturas: caixa IMAP ou upload de PDF (OCR para digitalizações), analisador genérico mais perfil Electra, correspondência automática e fila de revisão; todas as dependências são instaladas na instalação do adaptador.",
+        "nl": "Laaddetectie: snelle 60 s-polling op laadvermogen, trapeziumintegratie, gemiste DC-ladingen gereconstrueerd, geen fantoomsessies. Factuurimport: IMAP-mailbox of PDF-upload (OCR voor scans), generieke parser plus Electra-profiel, automatische koppeling en controlelijst; alle afhankelijkheden worden bij installatie van de adapter geïnstalleerd.",
+        "fr": "Détection de charge : interrogation rapide toutes les 60 s via la puissance, intégration trapézoïdale, charges DC manquées reconstruites, sans sessions fantômes. Import de factures : boîte IMAP ou dépôt PDF (OCR pour scans), parseur générique plus profil Electra, rapprochement automatique et file de vérification ; toutes les dépendances sont installées lors de l’installation de l’adaptateur.",
+        "it": "Rilevamento ricarica: polling rapido ogni 60 s tramite potenza, integrazione trapezoidale, ricariche DC perse ricostruite, nessuna sessione fantasma. Import fatture: casella IMAP o upload PDF (OCR per scansioni), parser generico più profilo Electra, abbinamento automatico e coda di revisione; tutte le dipendenze vengono installate durante l’installazione dell’adattatore.",
+        "es": "Detección de carga: sondeo rápido cada 60 s por potencia, integración trapezoidal, cargas DC perdidas reconstruidas, sin sesiones fantasma. Importación de facturas: buzón IMAP o subida de PDF (OCR para escaneos), analizador genérico más perfil Electra, asignación automática y cola de revisión; todas las dependencias se instalan al instalar el adaptador.",
+        "pl": "Wykrywanie ładowania: szybkie odpytywanie co 60 s według mocy, integracja trapezowa, odtworzone pominięte ładowania DC, bez sesji-widm. Import faktur: skrzynka IMAP lub wysyłanie PDF (OCR dla skanów), uniwersalny parser plus profil Electra, automatyczne dopasowanie i kolejka weryfikacji; wszystkie zależności są instalowane przy instalacji adaptera.",
+        "uk": "Виявлення заряджання: швидке опитування кожні 60 с за потужністю, трапецієподібне інтегрування, відновлені пропущені DC-заряджання, без фантомних сесій. Імпорт рахунків: IMAP-скринька або завантаження PDF (OCR для сканів), універсальний парсер плюс профіль Electra, автоматичне зіставлення та черга перевірки; усі залежності встановлюються під час встановлення адаптера.",
+        "zh-cn": "充电识别：基于功率的60秒快速轮询、梯形功率积分、补全遗漏的直流充电、去除幻影会话。发票导入：IMAP 邮箱或 PDF 上传（扫描件 OCR）、通用解析器加 Electra 配置、自动匹配和复核队列；所有依赖在安装适配器时自动安装。"
+      },
       "0.1.84": {
         "en": "Public charging package: metered kWh, retroactive invoice correction, month cost by provider; logbook newest-first; pre-rendered VIS tables; charge integration ignores moving power; requires fixed upstream library.",
         "de": "Öffentliches Laden: geeichte kWh, nachträgliche Rechnungskorrektur, Monatskosten je Anbieter; Fahrtenbuch neueste zuerst; fertige VIS-Tabellen; Ladeintegration ignoriert Fahrleistung; braucht gefixte Upstream-Lib.",
@@ -160,19 +173,6 @@
         "pl": "Warstwa VIS: agregaty dzień/tydzień, historia sesji, koszty tras, efektywność miesięczna; alerty serwis, opony, 12V i koniec ładowania; SoH; geostrefy; eksport CSV.",
         "uk": "Рівень VIS: агрегати день/тиждень, історія сесій, вартість поїздок, ефективність за місяць; сповіщення про ТО, шини, 12В і завершення зарядки; SoH; геозони; експорт CSV.",
         "zh-cn": "VIS数据层：日/周汇总、会话历史、行程成本、月度效率；保养、轮胎、12V和充电完成提醒；电池SoH；命名地理围栏；行程CSV导出。"
-      },
-      "0.1.78": {
-        "en": "Own logbook: engine-on idle without distance is no longer logged as a trip (trips require 0.2 km).",
-        "de": "Eigenes Fahrtenbuch: Motor-an ohne Strecke wird nicht mehr als Fahrt geloggt (Fahrten brauchen 0,2 km).",
-        "ru": "Собственный журнал: работа на холостом ходу без пробега больше не пишется как поездка (нужно 0,2 км).",
-        "pt": "Diário próprio: motor ligado sem distância já não conta como viagem (viagens exigem 0,2 km).",
-        "nl": "Eigen rittenlog: stationair draaien zonder afstand telt niet meer als rit (ritten vereisen 0,2 km).",
-        "fr": "Journal propre : moteur allumé sans distance n'est plus journalisé (trajets ≥ 0,2 km).",
-        "it": "Diario proprio: motore acceso senza distanza non è più un viaggio (servono 0,2 km).",
-        "es": "Diario propio: motor encendido sin distancia ya no cuenta como viaje (se exigen 0,2 km).",
-        "pl": "Własny dziennik: praca na postoju bez dystansu to nie trasa (wymagane 0,2 km).",
-        "uk": "Власний журнал: робота на холостому без дистанції більше не пишеться як поїздка (потрібно 0,2 км).",
-        "zh-cn": "自有行程记录：无里程的怠速不再记为行程（行程需满0.2公里）。"
       }
     }
   },

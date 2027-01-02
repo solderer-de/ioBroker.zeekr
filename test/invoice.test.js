@@ -13,6 +13,7 @@ function parseInvoice(payload) {
         input: JSON.stringify(payload),
         encoding: 'utf8',
         cwd: path.join(__dirname, '..'),
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
     });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
@@ -145,7 +146,11 @@ test('IMAP message parser reads invoice text from mail body without pypdf', () =
     const result = spawnSync(PYTHON, ['-c', script], {
         input: raw,
         encoding: 'utf8',
-        env: { ...process.env, PYTHONPATH: path.join(__dirname, '..', 'lib') },
+        env: {
+            ...process.env,
+            PYTHONPATH: path.join(__dirname, '..', 'lib'),
+            PYTHONDONTWRITEBYTECODE: '1',
+        },
     });
     assert.equal(result.status, 0, result.stderr);
     const message = JSON.parse(result.stdout);
