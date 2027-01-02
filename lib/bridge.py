@@ -669,6 +669,25 @@ def _ensure_ocr_dependencies():
         [sys.executable, '-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '-r', req_file],
         timeout=600,
     )
+    # opencv-python (pulled by rapidocr) needs libGL/X11 on headless servers;
+    # the headless build provides the same cv2 module without those libraries.
+    subprocess.run(
+        [sys.executable, '-m', 'pip', 'uninstall', '-y', 'opencv-python', 'opencv-python-headless'],
+        capture_output=True,
+        timeout=120,
+    )
+    subprocess.check_call(
+        [
+            sys.executable,
+            '-m',
+            'pip',
+            'install',
+            '--quiet',
+            '--disable-pip-version-check',
+            'opencv-python-headless==5.1.0.95',
+        ],
+        timeout=300,
+    )
 
 
 def _handle_invoice_action(action, payload):
