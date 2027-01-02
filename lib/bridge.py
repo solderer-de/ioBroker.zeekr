@@ -690,6 +690,21 @@ def _ensure_ocr_dependencies():
     )
 
 
+def _handle_install_deps(payload):
+    """Install-time setup of the Python venv, API client, PDF and OCR stack."""
+    try:
+        ensure_runtime_dependencies()
+        _reexec_into_venv('install_deps', payload)
+        _ensure_ocr_dependencies()
+        import pypdf  # noqa: F401
+        import pymupdf  # noqa: F401
+        import rapidocr_onnxruntime  # noqa: F401
+
+        return {'ok': True, 'python': sys.executable, 'ocr': True}
+    except Exception as exc:
+        return {'ok': False, 'error': f'{exc.__class__.__name__}: {exc}'}
+
+
 def _handle_invoice_action(action, payload):
     """Invoice parsing/IMAP actions do not need Zeekr credentials."""
     payload = payload or {}
@@ -720,6 +735,10 @@ def _handle_invoice_action(action, payload):
 
 def main() -> int:
     action, payload = load_payload()
+
+    if action == 'install_deps':
+        print(json.dumps(_handle_install_deps(payload)))
+        return 0
 
     if action in INVOICE_ACTIONS:
         print(json.dumps(_handle_invoice_action(action, payload)))

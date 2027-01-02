@@ -21,15 +21,13 @@ This repository contains an ioBroker adapter for [Zeekr electric vehicles](https
 ## Requirements
 
 - Node.js 22+ (matches `engines` in `package.json`)
-- Python 3
+- Python 3 with the `venv` module
 
-No manual Python package installation is required. The adapter creates a local virtual environment on first run and installs the Zeekr dependency automatically.
+**No manual setup is required.** The adapter installation (`common.install` / `node main.js --install`) creates its Python virtual environment in `.venv` and installs all Python requirements — including the OCR stack (`requirements-ocr.txt`) — automatically. After installation the adapter is ready; no pip command, extra download or admin step is needed.
 
-On Debian/Ubuntu hosts and containers the venv bootstrap is self-sufficient: the venv is created without system pip and pip is bootstrapped from the vendored `lib/get-pip.py` — no downloads, no OS packages. Only if the `venv` Python module itself is missing you need the OS package and an instance restart (the adapter `.venv` directory is rebuilt automatically):
+On Debian/Ubuntu systems `common.osDependencies` additionally declares `python3` and `python3-venv`, so the ioBroker installation mechanism installs missing OS packages during adapter installation (this needs the usual sudo setup; in hardened mode without sudo the administrator installs them once). On Windows/macOS Python 3 has to be present as a system prerequisite.
 
-```bash
-apt-get update && apt-get install -y python3-venv
-```
+The runtime bridge remains self-healing as a fallback (for manual code uploads or an interrupted install): it bootstraps pip from the vendored `lib/get-pip.py` and installs missing Python requirements into the adapter `.venv` on first use. All parsing, OCR and statistics run locally. If the OCR dependency download fails offline, text PDFs still work and scanned PDFs report a clear error; `tesseract` on the host is used automatically if installed.
 
 ## Development
 
@@ -285,7 +283,7 @@ Minimal setup:
 2. In the **Invoices** tab enter IMAP host/port/SSL, username and an app password (stored as protected/encrypted secret), source folder (`Rechnungen`), processed folder (`Processed`), error folder (`Error`), check interval (default 15 min), timezone (default `Europe/Berlin`), optional target VIN (empty = first vehicle) and the **OCR for scanned PDFs** switch (default on).
 3. The adapter polls the folder independently of the car API and parses PDF attachments (requires `pypdf`, installed automatically into the adapter venv) or plain-text/HTML email bodies. Generic extraction reads invoice number, provider, kWh, gross total (EUR), charge start/end (or date) — provider profiles (Electra first) refine known layouts. German/English number and date formats are supported.
 4. **Upload without email/IMAP:** the Invoices tab links **Upload invoice PDFs (OCR)** (`/adapter/zeekr/invoices.html`). Select one or more PDFs from the PC or phone (including shared/downloaded app invoices); the adapter stores them in its instance `invoices/` folder (PDF header checked, max 25 MB), parses them with the same parser/OCR and feeds the same auto-import/review queue. No manual extraction or conversion.
-5. **OCR for scanned/image-only PDFs:** when text extraction yields no usable invoice data, the adapter renders up to 3 pages with PyMuPDF and OCRs them. It uses system `tesseract` if installed (German/English language packs recommended), otherwise the pip-installable RapidOCR backend from `requirements-ocr.txt` (`pymupdf`, `pillow`, `rapidocr_onnxruntime`). Those optional packages are installed on demand into the adapter venv on the first scanned PDF; text PDFs never need them.
+5. **OCR for scanned/image-only PDFs:** when text extraction yields no usable invoice data, the adapter renders up to 3 pages with PyMuPDF and OCRs them. It uses system `tesseract` if installed (German/English language packs recommended), otherwise the RapidOCR backend from `requirements-ocr.txt` (`pymupdf`, `pillow`, `rapidocr_onnxruntime`, headless OpenCV). Those packages are installed automatically during adapter installation; only if that did not happen (manual upload/interrupted install) are they fetched on demand on the first scanned PDF. Text PDFs never need them.
 
 Processing rules:
 - High-confidence invoices are imported automatically as `measured` sessions: overlapping estimated sessions (±5 min) are replaced, or for date-only invoices a matching estimated session on that date (kWh within tolerance) supplies the times. Unknown invoices without a match are never guessed into statistics.

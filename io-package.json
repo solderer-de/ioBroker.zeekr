@@ -33,6 +33,15 @@
     ],
     "platform": "Javascript/Node.js",
     "mode": "daemon",
+    "install": true,
+    "osDependencies": {
+      "linux": [
+        "python3",
+        "python3-venv"
+      ],
+      "darwin": [],
+      "win32": []
+    },
     "icon": "zeekr.png",
     "enabled": true,
     "extIcon": "https://raw.githubusercontent.com/solderer-de/ioBroker.zeekr/main/admin/zeekr.png",
