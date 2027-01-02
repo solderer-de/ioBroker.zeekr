@@ -20,7 +20,8 @@
     "io-package.json",
     "requirements.txt",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "requirements-ocr.txt"
   ],
   "repository": {
     "type": "git",
