@@ -97,5 +97,7 @@
   "OAuth2 client secret": "OAuth2-clientgeheim",
   "OAuth2 refresh token": "OAuth2-refreshtoken",
   "Charge polling interval (s)": "Polling-interval tijdens laden (s)",
-  "Provider → VIN map (JSON)": "Aanbieder → VIN-map (JSON)"
+  "Provider → VIN map (JSON)": "Aanbieder → VIN-map (JSON)",
+  "Only process mails matching keywords (From/Subject)": "Alleen mails met trefwoorden verwerken (Van/Onderwerp)",
+  "Notify via alert webhook (pending/errors)": "Melden via alert-webhook (controle/fouten)"
 }

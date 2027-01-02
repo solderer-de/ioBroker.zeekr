@@ -194,3 +194,91 @@ test('IMAP folder names use modified UTF-7 for non-ASCII names', () => {
     assert.match(data.umlaut, /^Rechnungen\/&.+mlaut$/);
     assert.equal(data.quote, '"Mein Ordner"');
 });
+
+test('Electra profile falls back to an unlabelled invoice ID from OCR', () => {
+    const result = parseInvoice({
+        from: 'Electra <help@go-electra.com>',
+        subject: 'Ihre Rechnung',
+        text: [
+            'Rechnungsnummer',
+            'Beleg UN20271231-1234',
+            'Rechnungsdatum 31.12.2026',
+            'Electra SAS',
+            'Gesamtenergie 19 % 19,531 kWh 0,34 €/kWh 6,64 € 1,10 € 7,74 €',
+            'Charge',
+            '30.12.2026 11:41 - 30 Min.',
+            'Butzbach - Gerhardt Bauzentrum',
+        ].join('\n'),
+    });
+    assert.equal(result.ok, true);
+    const invoice = result.invoices[0];
+    assert.equal(invoice.profile, 'electra');
+    assert.equal(invoice.invoice, 'UN20271231-1234');
+    assert.equal(invoice.kwh, 19.531);
+    assert.equal(invoice.cost, 7.74);
+});
+
+test('IMAP filter keywords match From/Subject case-insensitively', () => {
+    const script = [
+        'import json',
+        'from invoice_imap import _parse_filters, _message_matches_filter',
+        'raw = b"From: Electra <help@go-electra.com>\\r\\nSubject: Rechnung Q1\\r\\n\\r\\nbody"',
+        'print(json.dumps({"filters": _parse_filters("Electra, Rechnung;\\nenbw"), "yes": _message_matches_filter(raw, ["electra"]), "no": _message_matches_filter(raw, ["enbw"])}))',
+    ].join('\n');
+    const result = spawnSync(PYTHON, ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, PYTHONPATH: path.join(__dirname, '..', 'lib'), PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const data = JSON.parse(result.stdout);
+    assert.deepEqual(data.filters, ['electra', 'rechnung', 'enbw']);
+    assert.equal(data.yes, true);
+    assert.equal(data.no, false);
+});
+
+test('IMAP message parser detects image attachments for OCR', () => {
+    const script = [
+        'import json, base64',
+        'from invoice_imap import _extract_message_parts, _parse_message',
+        'raw = (',
+        '  "From: Electra <help@go-electra.com>\\r\\nSubject: Rechnung\\r\\nMIME-Version: 1.0\\r\\n"',
+        '  "Content-Type: multipart/mixed; boundary=XX\\r\\n\\r\\n--XX\\r\\n"',
+        '  "Content-Type: image/png; name=\\"scan.png\\"\\r\\nContent-Disposition: attachment; filename=\\"scan.png\\"\\r\\n"',
+        '  "Content-Transfer-Encoding: base64\\r\\n\\r\\n" + base64.b64encode(b"fakepng").decode() + "\\r\\n--XX--\\r\\n"',
+        ')',
+        'import email, email.policy',
+        'msg = email.message_from_bytes(raw.encode(), policy=email.policy.default)',
+        'att, bodies = _extract_message_parts(msg)',
+        'print(json.dumps({"kinds": [k for _, _, k in att], "names": [n for n, _, _ in att]}))',
+    ].join('\n');
+    const result = spawnSync(PYTHON, ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, PYTHONPATH: path.join(__dirname, '..', 'lib'), PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const data = JSON.parse(result.stdout);
+    assert.deepEqual(data.kinds, ['image']);
+    assert.deepEqual(data.names, ['scan.png']);
+});
+
+test('non-EUR invoices are flagged for review instead of treated as euro', () => {
+    const result = parseInvoice({
+        from: 'FastCharge Inc <billing@fastcharge.example>',
+        text: [
+            'FastCharge Inc',
+            'Invoice number FC-USD-42',
+            'Date 2027-01-04',
+            'Charging session 2027-01-04 08:10 - 08:42',
+            'Energy 24.5 kWh',
+            'Total amount 12.50 USD',
+        ].join('\n'),
+    });
+    assert.equal(result.ok, true);
+    const invoice = result.invoices[0];
+    assert.equal(invoice.currency, 'USD');
+    assert.equal(invoice.cost, null);
+    assert.ok(
+        invoice.warnings.some(warning => /non-EUR currency USD/.test(warning)),
+        JSON.stringify(invoice.warnings),
+    );
+});

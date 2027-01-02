@@ -97,5 +97,7 @@
   "OAuth2 client secret": "OAuth2 客户端密钥",
   "OAuth2 refresh token": "OAuth2 刷新令牌",
   "Charge polling interval (s)": "充电时轮询间隔（秒）",
-  "Provider → VIN map (JSON)": "服务商 → VIN 映射（JSON）"
+  "Provider → VIN map (JSON)": "服务商 → VIN 映射（JSON）",
+  "Only process mails matching keywords (From/Subject)": "仅处理匹配关键词的邮件（发件人/主题）",
+  "Notify via alert webhook (pending/errors)": "通过告警 Webhook 通知（待审核/错误）"
 }

@@ -97,5 +97,7 @@
   "OAuth2 client secret": "Segredo do cliente OAuth2",
   "OAuth2 refresh token": "Token de atualização OAuth2",
   "Charge polling interval (s)": "Intervalo de sondagem durante carga (s)",
-  "Provider → VIN map (JSON)": "Mapa fornecedor → VIN (JSON)"
+  "Provider → VIN map (JSON)": "Mapa fornecedor → VIN (JSON)",
+  "Only process mails matching keywords (From/Subject)": "Processar apenas e-mails com palavras-chave (De/Assunto)",
+  "Notify via alert webhook (pending/errors)": "Notificar via webhook de alerta (revisão/erros)"
 }

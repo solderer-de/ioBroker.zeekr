@@ -4015,3 +4015,57 @@ test('IMAP config supports OAuth2 required fields', () => {
     adapter.config.invoiceImapPassword = '';
     assert.equal(adapter.isInvoiceImapConfigured(adapter.invoiceImapConfig()), false);
 });
+
+test('onReady preserves invoice IMAP settings and checks the Python environment', async () => {
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({
+        log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} },
+        config: {
+            username: 'user@example.test',
+            password: 'secret',
+            invoiceImapEnabled: true,
+            invoiceImapHost: 'imap.example.test',
+            invoiceImapFilter: 'electra',
+            invoiceNotifyEnabled: false,
+            chargePollingInterval: 45,
+        },
+    });
+    let pythonChecked = false;
+    adapter.ensurePythonEnvironment = async () => {
+        pythonChecked = true;
+    };
+    adapter.ensureBaseObjects = async () => {};
+    adapter.restoreMissingSecretsFromBackup = async () => {};
+    adapter.maybeAutoExtractSecrets = async () => {};
+    adapter.saveBackupFileQuiet = async () => 0;
+    adapter.updateSecretsPresenceStates = async () => {};
+    adapter.pollVehicles = async () => {};
+    adapter.setupPollingTimer = () => {};
+    await adapter.onReady();
+    assert.equal(pythonChecked, true);
+    assert.equal(adapter.config.invoiceImapHost, 'imap.example.test');
+    assert.equal(adapter.config.invoiceImapFilter, 'electra');
+    assert.equal(adapter.config.invoiceNotifyEnabled, false);
+    assert.equal(adapter.chargePollingInterval, 45);
+});
+
+test('invoice notifications post to webhook once per pending invoice and throttle errors', () => {
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({
+        log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} },
+    });
+    adapter.config = { alertWebhook: 'https://example.test/hook', invoiceNotifyEnabled: true };
+    const calls = [];
+    adapter.postAlertPayload = payload => calls.push(payload);
+    adapter.notifyInvoiceEvent('pending', 'invoice queued', 'vehicles.v1:UN-1');
+    adapter.notifyInvoiceEvent('pending', 'invoice queued', 'vehicles.v1:UN-1');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].event, 'pending');
+    adapter.notifyInvoiceEvent('error', 'fetch failed');
+    adapter.notifyInvoiceEvent('error', 'fetch failed again');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].health, 'error');
+    adapter.config.invoiceNotifyEnabled = false;
+    adapter.notifyInvoiceEvent('pending', 'disabled', 'vehicles.v1:UN-2');
+    assert.equal(calls.length, 2);
+});

@@ -523,6 +523,16 @@
           "lg": 6,
           "xl": 6
         },
+        "invoiceNotifyEnabled": {
+          "type": "checkbox",
+          "label": "Notify via alert webhook (pending/errors)",
+          "default": true,
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
         "invoiceImapUser": {
           "type": "text",
           "label": "IMAP username",
@@ -651,6 +661,15 @@
         "invoiceProviderVehicles": {
           "type": "text",
           "label": "Provider → VIN map (JSON)",
+          "xs": 12,
+          "sm": 12,
+          "md": 12,
+          "lg": 12,
+          "xl": 12
+        },
+        "invoiceImapFilter": {
+          "type": "text",
+          "label": "Only process mails matching keywords (From/Subject)",
           "xs": 12,
           "sm": 12,
           "md": 12,

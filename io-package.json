@@ -238,6 +238,8 @@
     "invoiceImapIntervalMin": 15,
     "invoiceImapVehicle": "",
     "invoiceProviderVehicles": "",
+    "invoiceImapFilter": "",
+    "invoiceNotifyEnabled": true,
     "invoiceTimezone": "Europe/Berlin"
   },
   "protectedNative": [

@@ -121,6 +121,25 @@ def _is_german(text):
     )
 
 
+def _detect_currency(text):
+    """Best-effort ISO currency detection; defaults to EUR (the supported one)."""
+    if re.search(r'\bEUR\b|€', text, re.I):
+        return 'EUR'
+    for code, pattern in (
+        ('USD', r'\bUSD\b|US\$|\$'),
+        ('GBP', r'\bGBP\b|£'),
+        ('CHF', r'\bCHF\b'),
+        ('CZK', r'\bCZK\b|Kč'),
+        ('PLN', r'\bPLN\b|zł'),
+        ('SEK', r'\bSEK\b'),
+        ('NOK', r'\bNOK\b'),
+        ('DKK', r'\bDKK\b'),
+    ):
+        if re.search(pattern, text, re.I):
+            return code
+    return 'EUR'
+
+
 def _sender_parts(sender):
     sender = str(sender or '')
     match = re.match(r'^\s*"?([^"<]+?)"?\s*<([^>]+)>', sender)
@@ -206,8 +225,8 @@ def _date_from_match(day, month, year):
 def _parse_electra(text, tz):
     if not re.search(r'electra', text, re.I):
         return None
-    inv_match = re.search(r'Rechnungsnummer\s*\n?\s*([A-Za-z0-9][A-Za-z0-9._/\-]+)', text)
-    invoice = inv_match.group(1).strip() if inv_match else ''
+    inv_match = re.search(r'Rechnungsnummer[ \t]*\n?[ \t]*([A-Za-z0-9][A-Za-z0-9._/\-]*\d[A-Za-z0-9._/\-]*)', text)
+    invoice = inv_match.group(1).strip() if inv_match else extract_invoice_number(text)
     energy = re.search(
         r'Gesamtenergie[^\n]*?([0-9][0-9.,]*)\s*kWh\s+([0-9][0-9.,]*)\s*€\s*/\s*kWh\s+'
         r'([0-9][0-9.,]*)\s*€\s+([0-9][0-9.,]*)\s*€\s+([0-9][0-9.,]*)\s*€',
@@ -451,10 +470,13 @@ def parse_invoice_text(text, sender='', subject='', filename='', timezone_name='
     if profile and profile.get('invoice'):
         return profile
     german = _is_german(text)
+    currency = _detect_currency(text)
     kwh, warnings_kwh = _extract_kwh_generic(text, german)
     cost, warnings_cost = _extract_cost_generic(text, german)
     start, end, precision, date_only, warnings_date = _extract_dates_generic(text, tz)
     warnings = warnings_kwh + warnings_cost + warnings_date
+    if currency != 'EUR':
+        warnings.append(f'non-EUR currency {currency} not supported; review required')
     invoice = extract_invoice_number(text)
     if not invoice:
         digest = hashlib.sha1(text.encode('utf-8')).hexdigest()[:12]
@@ -480,7 +502,7 @@ def parse_invoice_text(text, sender='', subject='', filename='', timezone_name='
         'kwh': round(kwh, 3) if kwh is not None else None,
         'cost': round(cost, 2) if cost is not None else None,
         'pricePerKwh': round(cost / kwh, 3) if kwh and cost is not None else None,
-        'currency': 'EUR',
+        'currency': currency,
         'start': start,
         'end': end,
         'date': date_only,
@@ -629,6 +651,10 @@ def parse_invoice_pdf(data, sender='', subject='', filename='', timezone_name='E
         raw_text = extract_pdf_text(data)
     except Exception as exc:
         extract_error = exc
+    if extract_error is not None and 'encrypted' in str(extract_error).lower():
+        # An encrypted PDF cannot be rendered by OCR either; report the clear
+        # password-protected message instead of a generic OCR failure.
+        raise extract_error
     parsed = None
     parse_error = None
     if raw_text.strip():

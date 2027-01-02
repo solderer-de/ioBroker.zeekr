@@ -58,7 +58,25 @@ def _cfg(payload):
         'timeout': int(cfg.get('timeout') or 30),
         'limit': max(1, min(100, int(cfg.get('limit') or 50))),
         'ocr': cfg.get('ocr', payload.get('ocr', True)) is not False,
+        'filters': _parse_filters(cfg.get('filter')),
     }
+
+
+def _parse_filters(value):
+    """Comma/semicolon/newline separated From/Subject keywords (case-insensitive)."""
+    if isinstance(value, (list, tuple)):
+        raw = [str(item) for item in value]
+    else:
+        raw = re.split(r'[,;\n]+', str(value or ''))
+    return [item.strip().lower() for item in raw if item and item.strip()]
+
+
+def _message_matches_filter(raw, filters):
+    if not filters:
+        return True
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
+    haystack = f"{msg.get('From') or ''}\n{msg.get('Subject') or ''}".lower()
+    return any(term in haystack for term in filters)
 
 
 def _imap_utf7_encode(value):
@@ -313,6 +331,7 @@ def _invoice_fetch(payload, cfg):
         all_uids.sort()
         uids = [str(uid).encode() for uid in all_uids[: cfg['limit']]]
         messages = []
+        filtered = 0
         for uid in uids:
             uid_text = uid.decode()
             status, msg_data = client.uid('FETCH', uid, '(BODY.PEEK[])')
@@ -331,10 +350,17 @@ def _invoice_fetch(payload, cfg):
                     {'uid': uid_text, 'from': '', 'subject': '', 'date': '', 'attachments': [], 'invoices': [], 'errors': ['empty message']}
                 )
                 continue
+            if not _message_matches_filter(raw, cfg['filters']):
+                # Keyword filter (From/Subject): leave the message untouched in
+                # the mailbox, but advance the UID cursor so it is not fetched
+                # again on every poll.
+                filtered += 1
+                continue
             messages.append(_parse_message(uid_text, raw, cfg['timezone'], ocr=cfg['ocr']))
         return {
             'ok': True,
             'messages': messages,
+            'filtered': filtered,
             'uidValidity': uid_validity,
             'lastUid': max(all_uids) if all_uids else last_uid,
             'folder': cfg['folder'],

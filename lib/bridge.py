@@ -803,9 +803,20 @@ def main() -> int:
         if action == 'test_connection':
             print(json.dumps({"ok": True, "mock": True, "vehicleCount": len(MOCK_VEHICLES)}))
             return 0
-        if action in ('vehicles', 'command', 'set_charge_plan', 'set_travel_plan'):
+        if action in (
+            'vehicles',
+            'command',
+            'set_charge_plan',
+            'set_travel_plan',
+            'departure_plans',
+            'departure_save',
+            'departure_delete',
+        ):
             if action == 'vehicles':
                 print(json.dumps({"vehicles": MOCK_VEHICLES, "mock": True}))
+                return 0
+            if action == 'departure_plans':
+                print(json.dumps({"ok": True, "plans": [], "active": [], "freeSlot": 1, "mock": True}))
                 return 0
             print(json.dumps({"ok": True, "mock": True}))
             return 0
@@ -884,6 +895,17 @@ def main() -> int:
                 count = -1
             print(json.dumps({"ok": True, "vehicleCount": count}))
             return 0
+        if action in ('departure_plans', 'departure_save', 'departure_delete'):
+            from departure import DepartureError, handle_departure_action  # noqa: PLC0415
+
+            try:
+                result = handle_departure_action(action, payload, client=client)
+            except DepartureError as exc:
+                result = {"ok": False, "error": str(exc)}
+            except Exception as exc:  # keep bridge JSON output on unexpected API failures
+                result = {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"}
+            print(json.dumps(result, default=str))
+            return 0
         if action == 'command':
             vin = payload.get('vin') or ''
             command = payload.get('command') or ''
@@ -918,6 +940,8 @@ def main() -> int:
                         scheduled_time=payload.get('scheduledTime') or '',
                         ac_preconditioning=bool(payload.get('acPreconditioning', True)),
                         steering_wheel_heating=bool(payload.get('steeringWheelHeating')),
+                        schedule_list=payload.get('scheduleList') or None,
+                        timer_id=str(payload.get('timerId') or '4'),
                     )
             except TypeError as exc:
                 print(json.dumps({"error": f"Plan API mismatch (ev-api update?): {exc}", "ok": False}))
