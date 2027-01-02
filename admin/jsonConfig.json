@@ -467,7 +467,7 @@
           "md": 12,
           "lg": 12,
           "xl": 12,
-          "label": "Upload invoice PDFs (OCR)",
+          "label": "Invoice import, review & status",
           "href": "/adapter/zeekr/invoices.html",
           "target": "_blank",
           "button": true,
@@ -541,6 +541,62 @@
           "lg": 6,
           "xl": 6
         },
+        "invoiceImapAuth": {
+          "type": "select",
+          "label": "IMAP authentication",
+          "default": "password",
+          "options": [
+            {
+              "label": "Password / app password",
+              "value": "password"
+            },
+            {
+              "label": "OAuth2",
+              "value": "oauth2"
+            }
+          ],
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapOAuthTokenUrl": {
+          "type": "text",
+          "label": "OAuth2 token URL",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapOAuthClientId": {
+          "type": "text",
+          "label": "OAuth2 client ID",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapOAuthClientSecret": {
+          "type": "password",
+          "label": "OAuth2 client secret",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
+        "invoiceImapOAuthRefreshToken": {
+          "type": "password",
+          "label": "OAuth2 refresh token",
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
+        },
         "invoiceImapFolder": {
           "type": "text",
           "label": "Invoice folder",
@@ -591,6 +647,15 @@
           "md": 6,
           "lg": 6,
           "xl": 6
+        },
+        "invoiceProviderVehicles": {
+          "type": "text",
+          "label": "Provider → VIN map (JSON)",
+          "xs": 12,
+          "sm": 12,
+          "md": 12,
+          "lg": 12,
+          "xl": 12
         },
         "invoiceTimezone": {
           "type": "text",
@@ -683,6 +748,17 @@
           "min": 30,
           "step": 5,
           "label": "Poll interval while driving (seconds)"
+        },
+        "chargePollingInterval": {
+          "type": "number",
+          "label": "Charge polling interval (s)",
+          "default": 30,
+          "min": 30,
+          "xs": 12,
+          "sm": 6,
+          "md": 6,
+          "lg": 6,
+          "xl": 6
         },
         "storeTripPositions": {
           "type": "checkbox",

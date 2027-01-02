@@ -87,5 +87,15 @@
   "Target vehicle VIN (optional)": "Doelvoertuig-VIN (optioneel)",
   "Invoice timezone": "Factuurtijdzone",
   "Upload invoice PDFs (OCR)": "Factuur-PDF's uploaden (OCR)",
-  "OCR for scanned PDFs": "OCR voor gescande PDF's"
+  "OCR for scanned PDFs": "OCR voor gescande PDF's",
+  "Invoice import, review & status": "Factuurimport, controle & status",
+  "IMAP authentication": "IMAP-authenticatie",
+  "Password / app password": "Wachtwoord / app-wachtwoord",
+  "OAuth2": "OAuth2",
+  "OAuth2 token URL": "OAuth2-token-URL",
+  "OAuth2 client ID": "OAuth2-client-ID",
+  "OAuth2 client secret": "OAuth2-clientgeheim",
+  "OAuth2 refresh token": "OAuth2-refreshtoken",
+  "Charge polling interval (s)": "Polling-interval tijdens laden (s)",
+  "Provider → VIN map (JSON)": "Aanbieder → VIN-map (JSON)"
 }

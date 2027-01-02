@@ -15,9 +15,9 @@ This repository contains an ioBroker adapter for [Zeekr electric vehicles](https
 - Datapoints for vehicle identity, battery level, range, odometer, charging state, lock state, climate state, and raw payloads
 - Adapter-side driving logbook (`trips.own*`, works with shared accounts), charge session evaluation with roaming tariffs (`energy.*`), day/week/month aggregates and CSV export for VIS and spreadsheets
 - Named geo zones, adaptive polling (fast while driving), and webhook alerts (charge finished/interrupted, service due, tyre warning, low 12V)
-- Health and alert states such as `info.health`, `info.alertCount`, and `info.lastSuccessfulUpdate`
-- Automatic install-time setup of the local Python runtime, Zeekr API client, PDF parser and OCR stack (no manual pip or admin step)
-- Universal charging-invoice import: optional IMAP mailbox or PDF upload with OCR for scans, generic parser plus provider profiles (Electra first), automatic session matching and review queue — all parsing runs locally
+- Health and alert states such as `info.health`, `info.alertCount`, and `info.lastSuccessfulUpdate`; installation diagnostics in `info.pythonReady`, `info.ocrReady`, `info.installStatus` and `info.installLastError`
+- Automatic install-time setup of the local Python runtime, Zeekr API client, PDF parser and pinned OCR stack (no manual pip or admin step); startup check repairs a skipped install hook
+- Universal charging-invoice import: optional IMAP mailbox (password/app password or OAuth2, UID tracking, UTF-7 folders) or PDF upload with OCR for scans/images, generic parser plus provider profiles (Electra first), automatic session matching, provider→vehicle routing and full review UI — all parsing runs locally
 
 ## Requirements
 
@@ -178,7 +178,8 @@ The adapter exposes the following configuration fields:
 - `secretsBackupPath` (optional, empty = `secrets-backup.json` in the instance data folder)
 - `extractRegion`
 - `debug` (boolean)
-- `invoiceImapEnabled`, `invoiceImapHost`, `invoiceImapPort`, `invoiceImapSecure`, `invoiceImapUser`, `invoiceImapPassword` (protected/encrypted app password), `invoiceImapFolder`, `invoiceImapProcessedFolder`, `invoiceImapErrorFolder`, `invoiceImapIntervalMin`, `invoiceImapVehicle`, `invoiceOcrEnabled`, `invoiceTimezone` — optional invoice import settings, see [Invoice import](#invoice-import-imap)
+- `chargePollingInterval` (seconds while charging, default 30, min 30 — faster power sampling for accurate DC session estimates)
+- `invoiceImapEnabled`, `invoiceImapHost`, `invoiceImapPort`, `invoiceImapSecure`, `invoiceImapAuth` (`password` or `oauth2`), `invoiceImapUser`, `invoiceImapPassword` (protected/encrypted app password), `invoiceImapOAuthTokenUrl`, `invoiceImapOAuthClientId`, `invoiceImapOAuthClientSecret` (protected/encrypted), `invoiceImapOAuthRefreshToken` (protected/encrypted), `invoiceImapFolder`, `invoiceImapProcessedFolder`, `invoiceImapErrorFolder`, `invoiceImapIntervalMin`, `invoiceImapVehicle`, `invoiceProviderVehicles` (optional JSON map `{"Provider":"VIN"}`, e.g. `{"Electra":"L6T..."}`), `invoiceOcrEnabled`, `invoiceTimezone` — optional invoice import settings, see [Invoice import](#invoice-import-imap)
 
 ### Shared account trade-off
 
@@ -201,14 +202,14 @@ The adapter creates a vehicle channel for each discovered vehicle with the follo
 - `status`: battery, range, odometer, charging power, speed, plug state, charging state, lock state, climate state, charge limit, tire pressures, GPS, 12V battery, central locking, doors/trunk open states, consumption, engine/maintenance states, and timestamps
 - `control`: command payload, service ID, send button, typed buttons (lock, climate, charge, windows, sunshade, lights), writable charge limit, climate temp/duration, charge/travel plan inputs, last command, and last result
 - `trips`: API trip count, last trip distance/start/end/duration/average speed/consumption, recent trip list (logbook, last 5 without coordinates), fetch status (`trips.fetchJson`: ok/total/payload keys — empty when the server sends nothing, e.g. on shared accounts, see above), plus the adapter-side logbook below
-- `energy`: last session, running month totals, standby drain, day/week aggregates, charge session history (`sessionsList`), per-session price override inputs (`nextSessionPrice`/`nextSessionName`, auto-reset after settle), metered-energy input (`nextSessionKwh`), retroactive correction inputs (`editSessionKwh`/`editSessionPrice`/`editSessionCost`/`editSessionTariff`), invoice/session import (`importInvoice` JSON, auto-reset, result in `importInvoiceResult`), review queue (`invoicePending`, actions via `invoicePendingAction`), month cost split by tariff (`monthByTariff`)
+- `energy`: last session, running month totals, standby drain, day/week aggregates, charge session history (`sessionsList`), per-session price override inputs (`nextSessionPrice`/`nextSessionName`, auto-reset after settle), metered-energy input (`nextSessionKwh`), retroactive correction inputs (`editSessionKwh`/`editSessionPrice`/`editSessionCost`/`editSessionTariff`), invoice/session import (`importInvoice` JSON, auto-reset, result in `importInvoiceResult`), review queue (`invoicePending`, actions via `invoicePendingAction`), inbox controls/status (`checkInvoices`, `invoiceLastCheck`, `invoiceLastError`), calibration ratio (`calibrationRatio`), month cost split by tariff (`monthByTariff`)
 - `smartCharge`: cheapest-window decision state
 - `zones`: current named geo zone (`currentZone`) and last change time; `isHome` reflects the configured home zone
 - `batteryLog`: monthly odometer/range/SoC snapshots
 - `raw`: raw payloads from the bridge
 - `details`: additional metadata; `details.model` shows the configured vehicle model (Advanced tab) because the API exposes no model name
 
-Polling is adaptive: driving vehicles use `drivePollingInterval` (default 30s, min 30s, with hysteresis so short stops don't flap the timer), charging vehicles (`isCharging` or stationary positive `chargePower`) poll every 60s, idle ones at the configured interval. The alert webhook (rate-limited, 15 min cooldown, edge-triggered) fires on unexpected charging stops, finished charges, newly opened doors/lids, service due (≤ 30 days or ≤ 2000 km), tyre warnings and low 12V battery (< 12.0 V).
+Polling is adaptive: driving vehicles use `drivePollingInterval` (default 30s, min 30s, with hysteresis so short stops don't flap the timer), charging vehicles (`isCharging` or stationary positive `chargePower`) use `chargePollingInterval` (default 30s, min 30s), idle ones at the configured interval. The alert webhook (rate-limited, 15 min cooldown, edge-triggered) fires on unexpected charging stops, finished charges, newly opened doors/lids, service due (≤ 30 days or ≤ 2000 km), tyre warnings and low 12V battery (< 12.0 V).
 
 ### Own logbook (works with any account)
 
@@ -274,29 +275,57 @@ For any invoice/session (older sessions too, multiple invoices, pillar changes):
 
 `energy.monthByTariff` breaks the current month down per tariff/provider (`{"EnBW": {"kWh": …, "cost": …}}`) — the roaming overview without spreadsheet.
 
-Robustness rules: a session starts via the `isCharging` flag, via stationary positive `chargePower` (public DC chargers sometimes keep `isCharging`/`pluggedIn` false; this also switches polling to 60 s), or is reconstructed from a stationary SoC jump (>=1% while plugged, >=5% while unplugged, or >=10% on immediate drive-off) when power is missing; charging while plugged without the flag is detected after a >=1% rise within 15 min. A session settles after two idle polls, as soon as the car is unplugged, or when it drives off (public chargers often unplug right after charging). Small SoC drift while parked unplugged is ignored. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values); among parked samples the trapezoidal power integral is used. Fragments less than 15 minutes apart merge back into one session record (e.g. switching pillars mid-session); energy, losses, battery energy and cost (kept in euro cents) are summed. SoC-based estimates cannot replace metered invoices — use `importInvoice` for the billed values and `editSession*`/`nextSessionKwh` for quick corrections. Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
+Robustness rules: a session starts via the `isCharging` flag, via stationary positive `chargePower` (public DC chargers sometimes keep `isCharging`/`pluggedIn` false; this also switches polling to `chargePollingInterval`, default 30 s), or is reconstructed from a stationary SoC jump (>=1% while plugged, >=5% while unplugged, or >=10% on immediate drive-off) when power is missing; charging while plugged without the flag is detected after a >=1% rise within 15 min. A session settles after two idle polls, as soon as the car is unplugged, or when it drives off (public chargers often unplug right after charging). Small SoC drift while parked unplugged is ignored. Power samples recorded while the car moves are excluded from the energy integration (plug power cannot flow while driving — such readings are stale API values); implausible power spikes above 500 kW are ignored; among parked samples the trapezoidal power integral is used. Fragments less than 15 minutes apart merge back into one session record (e.g. switching pillars mid-session); energy, losses, battery energy and cost (kept in euro cents) are summed. SoC-based estimates cannot replace metered invoices — use `importInvoice` for the billed values and `editSession*`/`nextSessionKwh` for quick corrections; each invoice that replaces an estimated session updates `energy.calibrationRatio` (rolling average of invoice kWh ÷ estimated kWh) as a calibration hint without changing the configured capacity/efficiency automatically. Month totals reset automatically when the calendar month flips. One-time self-heal on update: tariff shares for legacy days are rebuilt from sessions when the sums match, and empty session states are filled from the last session.
 
 `isHome` reflects the configured home zone. With `smartChargeEnabled` and a departure time, the adapter starts/pauses charging via `RCS` so the car charges in the cheapest matching window before departure (`smartCharge.state` shows `charge`/`wait`/`idle`).
 
-## Invoice import (IMAP)
+## Invoice import (IMAP / upload / OCR)
 
-The optional **Invoices** tab connects the adapter to a normal IMAP mailbox — no own mail server or open port is required. Users with their own mail server/dedicated mailbox can simply point the adapter at that inbox (`folder` = `INBOX`).
+The optional **Invoices** tab manages the complete workflow: IMAP mailbox import, PDF upload, OCR for scanned invoices and a review UI for uncertain results. No own mail server or open inbound port is required; any existing IMAP mailbox works (Gmail, web.de, GMX, mailbox.org, …). Users with their own mail server or a dedicated inbox simply point the adapter at that mailbox (`folder` = `INBOX`).
 
-Minimal setup:
-1. Create a folder `Rechnungen` in any existing mailbox (or use a dedicated inbox) and add a one-time mail rule that moves charging invoices there (e.g. PDF attachments from charging providers). Leave them unread; the adapter reads UNSEEN messages in the configured folder.
-2. In the **Invoices** tab enter IMAP host/port/SSL, username and an app password (stored as protected/encrypted secret), source folder (`Rechnungen`), processed folder (`Processed`), error folder (`Error`), check interval (default 15 min), timezone (default `Europe/Berlin`), optional target VIN (empty = first vehicle) and the **OCR for scanned PDFs** switch (default on).
-3. The adapter polls the folder independently of the car API and parses PDF attachments (requires `pypdf`, installed automatically into the adapter venv) or plain-text/HTML email bodies. Generic extraction reads invoice number, provider, kWh, gross total (EUR), charge start/end (or date) — provider profiles (Electra first) refine known layouts. German/English number and date formats are supported.
-4. **Upload without email/IMAP:** the Invoices tab links **Upload invoice PDFs (OCR)** (`/adapter/zeekr/invoices.html`). Select one or more PDFs from the PC or phone (including shared/downloaded app invoices); the adapter stores them in its instance `invoices/` folder (PDF header checked, max 25 MB), parses them with the same parser/OCR and feeds the same auto-import/review queue. No manual extraction or conversion.
-5. **OCR for scanned/image-only PDFs:** when text extraction yields no usable invoice data, the adapter renders up to 3 pages with PyMuPDF and OCRs them. It uses system `tesseract` if installed (German/English language packs recommended), otherwise the RapidOCR backend from `requirements-ocr.txt` (`pymupdf`, `pillow`, `rapidocr_onnxruntime`, headless OpenCV). Those packages are installed automatically during adapter installation; only if that did not happen (manual upload/interrupted install) are they fetched on demand on the first scanned PDF. Text PDFs never need them.
+### One-time setup
+1. Create a folder `Rechnungen` in the mailbox (or use a dedicated inbox) and add a mail rule that moves charging invoices there. Messages may be unread or already opened — the adapter tracks processed UIDs and handles both.
+2. Open the ioBroker Admin **Invoices** tab and configure:
+   - **IMAP**: host, port, SSL/TLS, username and authentication:
+     - **Password / app password** (`invoiceImapAuth=password`): stored as protected/encrypted secret; recommended for Gmail, web.de, GMX, mailbox.org, Fastmail and own servers.
+     - **OAuth2** (`invoiceImapAuth=oauth2`): token URL, client ID, client secret and refresh token (all secrets protected/encrypted). The bridge exchanges the refresh token for an XOAUTH2 access token at connect time — suitable for Outlook/Microsoft 365 or OAuth-only providers.
+   - Source folder (`Rechnungen`), processed folder (`Processed`), error folder (`Error`), check interval (default 15 min), timezone (default `Europe/Berlin`), optional target VIN (empty = first vehicle), optional provider → VIN map (e.g. `{"Electra":"VIN1","EnBW":"VIN2"}` for multi-car setups) and the **OCR for scanned PDFs** switch (default on).
+3. Optional: open **Invoices: upload, review & status** (`/adapter/zeekr/invoices.html`). This page combines PDF upload, the pending-invoice review table and IMAP actions (**Check invoice inbox now**, **Test IMAP connection**) with live status.
 
-Processing rules:
+### Processing rules
+- The adapter polls the folder independently of the car API. IMAP fetching uses `UIDVALIDITY` + `lastUid` persisted in the instance data dir (`invoice-imap-state.json`): every new message in the source folder is processed regardless of its `\Seen` flag; a changed `UIDVALIDITY` resets the cursor automatically. Non-ASCII folder names are encoded as IMAP modified UTF-7.
+- Parse sources: PDF text via `pypdf`, scanned/image-only PDFs via OCR (`pypdfium2` renders up to 3 pages at 300 dpi grayscale + autocontrast; system `tesseract` is used if installed, otherwise local RapidOCR with bundled ONNX models), image email attachments (JPG/PNG/WebP) via OCR, and plain-text/HTML email bodies. Encrypted/password-protected PDFs are rejected with a clear error.
+- Generic extraction reads invoice number (including OCR-tolerant fallback IDs such as `UN…`/`RE…`), provider, total kWh, gross total in EUR, charge start/end (or date), currency `EUR` — German and English number/date formats are supported. The built-in Electra profile additionally reads location and charge period; other providers work through the generic parser. Provider profiles are isolated refinements without changing the core.
 - High-confidence invoices are imported automatically as `measured` sessions: overlapping estimated sessions (±5 min) are replaced, or for date-only invoices a matching estimated session on that date (kWh within tolerance) supplies the times. Unknown invoices without a match are never guessed into statistics.
-- Uncertain or incomplete results are queued in `<vehicle>.energy.invoicePending` (JSON array). Approve/reject a queued entry by writing `{"id":"<invoice>","action":"approve"}` or `{"action":"reject"}` to `<vehicle>.energy.invoicePendingAction`; optional `start`, `end`, `kwh`, `cost`, `tariff` override parsed values. The outcome is shown in `energy.importInvoiceResult`.
-- Handled messages move to the processed folder; unparseable messages move to the error folder (or are only marked seen when no folder is configured). Nothing is deleted.
-- Duplicate delivery is idempotent via invoice number; an existing measured invoice with a different invoice number is never overwritten (the result is queued for review instead).
-- The manual `energy.importInvoice` JSON state and `editSession*` inputs remain available as fallback. The bridge action `invoice_parse` accepts `text`, `pdfBase64` or `pdfPath` (plus optional `ocr: false`) for custom frontends.
-- Limitations: OCR quality depends on scan resolution/language (only first 3 pages are OCRed), EUR invoices, one invoice per PDF/email body; monthly aggregate bills with multiple charge lines may need review or a provider profile. Provider-specific refinements are added as profiles without changing the generic extractor.
-- Privacy/network: invoice parsing, OCR, matching and statistics run entirely locally inside the adapter. No cloud OCR, LLM or other processing service is called; no invoice data is uploaded. Only the configured IMAP server is contacted for delivery (use your own Mailcow/server or an existing mailbox), and Python packages are fetched from PyPI once during adapter installation so runtime needs no downloads. `tesseract` is optional (local system binary); otherwise RapidOCR runs locally on ONNX models shipped inside its package.
+- Uncertain or incomplete results are queued in `<vehicle>.energy.invoicePending` (JSON array). The **Invoices** page shows them in an editable table (kWh, cost, tariff, start, end) with **Approve** / **Reject** buttons; programmatic clients can write `{"id":"<invoice>","action":"approve"|"reject"}` (with optional `kwh`, `cost`, `tariff`, `start`, `end` overrides) to `<vehicle>.energy.invoicePendingAction`, or send the `resolvePendingInvoice` message.
+- Provider routing: if `<vehicle>.energy.invoicePending` belongs to a different vehicle according to `invoiceProviderVehicles`, the result is written to that vehicle's states. The target device can also be selected on the Invoices page.
+- Immediate actions: writing `true` to `<vehicle>.energy.checkInvoices` (auto-resets) or sending the `invoiceCheckNow` message polls the mailbox immediately; `invoiceImapTest` tests login/folder access. `energy.invoiceLastCheck`, `energy.invoiceLastError` and `energy.importInvoiceResult` show the latest status.
+- Handled messages move to the processed folder; unparseable messages move to the error folder (or are only marked seen when no folder is configured). Nothing is deleted from the mailbox.
+- Duplicate delivery is idempotent via invoice number; an existing measured invoice with a different invoice number is never overwritten (the result is queued for review instead). Each replaced estimate updates `<vehicle>.energy.calibrationRatio` (rolling mean invoice kWh ÷ estimate kWh) as a diagnostic hint — the configured capacity/efficiency is not changed automatically.
+- Upload without IMAP: select one or more PDFs from PC or phone (chunked upload, **max 25 MB per file**, `%PDF-` header checked). Files are stored in the instance `invoices/` folder (newest 100 uploads are kept automatically), parsed with the same parser/OCR and fed into the same import/review queue.
+- Manual fallback: `energy.importInvoice` accepts the JSON form documented below; `editSession*` inputs correct the last session. The bridge action `invoice_parse` accepts `text`, `pdfBase64` or `pdfPath` (plus optional `ocr: false`) for custom frontends.
+
+### Installation & dependencies
+- `requirements.txt` contains `zeekr-ev-api` and `pypdf`. `requirements-ocr.txt` pins `pypdfium2`, `pillow`, `rapidocr_onnxruntime`, headless OpenCV and all transitive versions. `pypdfium2` is BSD-3-Clause/Apache-2.0 (no AGPL dependency).
+- During adapter installation the `common.install` hook (`node main.js --install`) creates the local Python venv in `.venv` and installs both requirement files automatically. `common.osDependencies` declares `python3`/`python3-venv` on Linux. After start, `info.pythonReady`, `info.ocrReady`, `info.installStatus` and `info.installLastError` report the environment; if the hook was skipped (e.g. manual CLI upload) the adapter checks/repairs the environment once at start and keeps the on-demand bridge fallback as a last resort.
+- All parsing, OCR, matching and statistics run locally inside the adapter. No cloud OCR, LLM or other processing service is called; no invoice data is uploaded. Only the configured IMAP server is contacted for delivery, and Python packages are fetched from PyPI during installation (fallback on demand if installation was interrupted).
+
+### Manual import JSON schema
+
+For any invoice/session (older sessions too, multiple invoices, pillar changes): write JSON to `energy.importInvoice` (object or array):
+
+```json
+{"invoice":["UN20270101-007422","UN20270101-007774"],"start":"2027-01-01T11:06:00Z","end":"2027-01-01T11:27:01Z","kwh":44.61,"cost":15.17,"pricePerKwh":0.34,"tariff":"Electra"}
+```
+
+- `start`/`end` are ISO timestamps with timezone; `kwh` is required, provide `cost` (or `total`) and optionally `pricePerKwh` (derived from cost/kWh when omitted); `tariff`/`provider` names the provider and becomes the tariff label. A pillar switch within one charging session stays one session by passing both invoice numbers as an array/`+`-joined and the summed kWh/cost.
+- Matching replaces estimated sessions overlapping the invoice window (±5 minutes default, `matchMarginMin` 0–120) and includes exact/partial invoice updates. Day, week, (current) month totals, `monthByTariff`, `sessionsList` and session/HTML states update in the same poll.
+
+### Limitations
+- OCR quality depends on scan resolution/language (only the first 3 pages are OCRed); scanned German umlauts may be misread, so invoice-number fallbacks exist.
+- EUR invoices only; one invoice per PDF/email body; monthly aggregate bills with multiple charge lines may need review or a provider profile.
+- OAuth2 requires a refresh token/client registration created with the mail provider (the adapter never opens a browser login).
+- Provider-specific refinements are added as profiles without changing the generic extractor.
 
 ## ABRP upload
 
@@ -340,6 +369,10 @@ The adapter accepts a lightweight `sendCommand` message with:
 
 The command is routed through the Python bridge and forwarded to the underlying `zeekr_ev_api` client.
 
+Plan messages are available as well:
+- `sendTo('zeekr.0', 'setChargePlan', { vin, startTime, endTime, planCommand, bcCycleActive, bcTempActive })`
+- `sendTo('zeekr.0', 'setTravelPlan', { vin, command, startTime, scheduledTime, acPreconditioning, steeringWheelHeating, scheduleList, timerId })` — departure/preconditioning schedules; `scheduleList` carries recurring entries and `timerId` defaults to `4`. Upstream openzeekr PR #104 added richer departure comfort controls (seat heating/ventilation levels, steering-wheel heat, multi-VIN slots); the adapter exposes the existing `setTravelPlan` message plus the seat/vent commands below, while the newer UI-focused comfort multi-selects remain upstream app features.
+
 Writable control states react to direct writes: set a button state (for example `vehicles.<id>.control.lock`) to `true` with `ack: false` from the admin UI, Vis, Blockly (`setState`) or scripts, and the adapter executes the command and resets the button. Direct state writes and `sendTo(instance, 'stateChange', { id, value })` messages share the same handler.
 
 ### Experimental commands (borconi/openzeekr research)
@@ -378,7 +411,9 @@ For each open pair, try the listed variant and report whether the car executes i
 - The release workflow builds a tar archive and attaches it to the GitHub release automatically.
 - npm publishing needs no local token: pushing a version tag (`vX.Y.Z`) runs the Test-and-Release deploy job, which publishes to npm via trusted publishing. Never `npm publish` manually, never commit tokens.
 - `common.news` keeps at most 7 entries (repository bot truncates, E1032): on release, drop the oldest entries — full history stays in the changelog below.
+- CI tests run on Linux and Windows (Node 22/24/26); macOS hosted runners are intentionally omitted because they are repeatedly dropped from the GitHub queue and caused false red builds (repo checker 5.24.5 no longer requires macOS).
 - A scheduled upstream sync workflow checks the reference repository for new commits and opens a tracking issue when changes are detected.
+- Older changelog entries are archived in [CHANGELOG_OLD.md](CHANGELOG_OLD.md) to keep the README changelog small.
 
 ## Roadmap
 
@@ -426,7 +461,7 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 - Universal invoice import (`energy.importInvoice`): exact invoice kWh/cost/price/tariff/start/end for any session, idempotent by invoice number, overlap or date+kWh matching against estimated sessions, review queue (`energy.invoicePending`/`invoicePendingAction`), automatic day/week/month and `monthByTariff` updates
 - Optional IMAP invoice import (Invoices admin tab): watches an existing mailbox folder or dedicated inbox via IMAP SSL, parses PDF attachments or email bodies, generic extractor for arbitrary providers (German/English numbers and dates) plus Electra profile (location, charge period, pillar-change sessions), moves handled mail to processed/error folders or marks it seen
 - Invoice upload page (`/adapter/zeekr/invoices.html`): select one or more PDFs from PC or phone (chunked, max 25 MB each, PDF validation), same parser/OCR/review queue, stored in the instance `invoices/` folder
-- OCR for scanned/image-only PDFs: PyMuPDF page rendering plus local RapidOCR (models bundled) or system `tesseract`; up to 3 pages, no cloud service; optional `requirements-ocr.txt`
+- OCR for scanned/image-only PDFs: `pypdfium2` page rendering (300 dpi, grayscale/autocontrast) plus local RapidOCR (models bundled) or system `tesseract`; up to 3 pages, no cloud service; pinned `requirements-ocr.txt` (no AGPL dependencies)
 - Zero-effort installation: `common.install` hook preinstalls the Python venv, `zeekr-ev-api`, `pypdf` and OCR packages at adapter installation; `common.osDependencies` declares `python3`/`python3-venv` on Linux; the npm package ships all scripts and requirements; requires Node.js 22+ (`@iobroker/adapter-core` 4.0.0)
 - Admin/i18n and README updated for the Invoices tab, upload page and all new states/settings
 
@@ -442,48 +477,12 @@ Unofficial community project. Not affiliated with Zeekr or Geely.
 
 - Fix: charge sessions merge only with forward time gaps (no merging of out-of-order records)
 
-### 0.1.81
-
-- Month totals backfill from day history on updates (consistent month/session/day figures); aggregate states refresh in the same poll instead of the next one
-
-### 0.1.80
-
-- Charge statistics hardened: session/month states are created once and never rewritten per poll (no more resets to 0, user price overrides survive); sessions settle only after two idle polls and only while plugged in (no phantom sessions from SoC noise); fragments under 15 min merge into one session; month totals reset on calendar rollover
-
-### 0.1.79
-
-- VIS data layer: today/week aggregates for charging and trips, charge session history (`energy.sessionsList`), per-trip and month costs, month consumption/cost per 100 km; new alerts (service due, tyre warning, low 12V, charge finished); battery SoH state; named geo zones (`zones.currentZone`); logbook CSV export on the APK page
-
-### 0.1.78
-
-- Own logbook: engine-on idle without distance is discarded instead of logged (trips require 0.2 km; unknown odometer still settles after a sustained run)
-
-### 0.1.77
-
-- Own trip logbook (`trips.own*`): trips detected from speed/odometer/engine, restart-proof storage, monthly distance/count, optional position storage (`storeTripPositions`); works with shared accounts where the API journey log stays empty. Faster polling while driving (`drivePollingInterval`, hysteresis)
-
-### 0.1.76
-
-- Charge evaluation for roaming: session samples survive restarts/updates, missed short charges are reconstructed from SoC jumps, per-session price override (`energy.nextSessionPrice/Name`, auto-reset) beats geo tariffs, journey-log errors surface in `trips.fetchJson` for diagnosis
-
-### 0.1.75
-
-- Re-release of 0.1.74 (npm trusted-publishing retry): all admin translations completed, polling loop cleaned to a pure `setTimeout` chain (dead `setInterval` aliases removed), APK upload page backup check fixed (script syntax error)
-
-### 0.1.74
-
-- Review follow-up: all admin translations completed (no English duplicates left), polling loop documented and cleaned to a pure `setTimeout` chain (dead `setInterval` aliases removed), APK upload page backup check fixed (script syntax error)
-
-### 0.1.73
-
-- Review follow-up: no runtime code downloads (vendored `lib/get-pip.py`, pinned extractor script in `lib/extractor/` with MIT license, staged into the instance dir without git)
-
 Older entries moved to [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
 See [GitHub releases](https://github.com/solderer-de/ioBroker.zeekr/releases) for the full history. Releases are created automatically with release-please.
 
 ## License
 
-Copyright (c) 2026 solderer-de <hagen_sc@web.de>
+Copyright (c) 2026-2027 solderer-de <hagen_sc@web.de>
 
 MIT — see [LICENSE](LICENSE). This is an unofficial community project, not affiliated with Zeekr or Geely.

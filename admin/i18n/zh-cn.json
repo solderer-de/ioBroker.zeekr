@@ -87,5 +87,15 @@
   "Target vehicle VIN (optional)": "目标车辆 VIN（可选）",
   "Invoice timezone": "发票时区",
   "Upload invoice PDFs (OCR)": "上传发票 PDF（OCR）",
-  "OCR for scanned PDFs": "扫描 PDF 的 OCR"
+  "OCR for scanned PDFs": "扫描 PDF 的 OCR",
+  "Invoice import, review & status": "发票导入、复核与状态",
+  "IMAP authentication": "IMAP 身份验证",
+  "Password / app password": "密码 / 应用密码",
+  "OAuth2": "OAuth2",
+  "OAuth2 token URL": "OAuth2 令牌 URL",
+  "OAuth2 client ID": "OAuth2 客户端 ID",
+  "OAuth2 client secret": "OAuth2 客户端密钥",
+  "OAuth2 refresh token": "OAuth2 刷新令牌",
+  "Charge polling interval (s)": "充电时轮询间隔（秒）",
+  "Provider → VIN map (JSON)": "服务商 → VIN 映射（JSON）"
 }

@@ -161,3 +161,36 @@ test('IMAP message parser reads invoice text from mail body without pypdf', () =
     assert.equal(message.invoices[0].kwh, 20);
     assert.equal(message.invoices[0].cost, 10);
 });
+
+test('invoice number fallback recognises OCR-style IDs without label', () => {
+    const result = parseInvoice({
+        from: 'Example Energy <billing@example.test>',
+        text: [
+            'Ladevorgang 02.01.2027 10:00 - 10:30',
+            'Energie 12,5 kWh',
+            'Gesamtbetrag 4,50 EUR',
+            'Beleg UN20270102-001234',
+        ].join('\n'),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.invoices[0].invoice, 'UN20270102-001234');
+    assert.equal(result.invoices[0].kwh, 12.5);
+    assert.equal(result.invoices[0].cost, 4.5);
+});
+
+test('IMAP folder names use modified UTF-7 for non-ASCII names', () => {
+    const script = [
+        'import json, sys',
+        'from invoice_imap import _imap_utf7_encode, _quote_mailbox',
+        'print(json.dumps({"ascii": _imap_utf7_encode("Rechnungen"), "umlaut": _imap_utf7_encode("Rechnungen/Ümlaut"), "quote": _quote_mailbox("Mein Ordner")}))',
+    ].join('\n');
+    const result = spawnSync(PYTHON, ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, PYTHONPATH: path.join(__dirname, '..', 'lib'), PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const data = JSON.parse(result.stdout);
+    assert.equal(data.ascii, 'Rechnungen');
+    assert.match(data.umlaut, /^Rechnungen\/&.+mlaut$/);
+    assert.equal(data.quote, '"Mein Ordner"');
+});

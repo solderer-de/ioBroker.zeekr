@@ -87,5 +87,15 @@
   "Target vehicle VIN (optional)": "VIN do veículo de destino (opcional)",
   "Invoice timezone": "Fuso horário da fatura",
   "Upload invoice PDFs (OCR)": "Enviar PDFs de faturas (OCR)",
-  "OCR for scanned PDFs": "OCR para PDFs digitalizados"
+  "OCR for scanned PDFs": "OCR para PDFs digitalizados",
+  "Invoice import, review & status": "Importação, revisão e estado de faturas",
+  "IMAP authentication": "Autenticação IMAP",
+  "Password / app password": "Senha / de aplicativo",
+  "OAuth2": "OAuth2",
+  "OAuth2 token URL": "URL do token OAuth2",
+  "OAuth2 client ID": "ID do cliente OAuth2",
+  "OAuth2 client secret": "Segredo do cliente OAuth2",
+  "OAuth2 refresh token": "Token de atualização OAuth2",
+  "Charge polling interval (s)": "Intervalo de sondagem durante carga (s)",
+  "Provider → VIN map (JSON)": "Mapa fornecedor → VIN (JSON)"
 }

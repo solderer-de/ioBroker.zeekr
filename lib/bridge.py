@@ -656,11 +656,11 @@ def load_payload() -> tuple[str, dict]:
         raise SystemExit(0)
 
 
-INVOICE_ACTIONS = ('invoice_parse', 'invoice_fetch', 'invoice_mark')
+INVOICE_ACTIONS = ('invoice_parse', 'invoice_fetch', 'invoice_mark', 'invoice_imap_test')
 
 
 def _ensure_ocr_dependencies():
-    """Install the optional OCR stack (PyMuPDF, Pillow, RapidOCR) on demand."""
+    """Install the optional OCR stack (pypdfium2, Pillow, RapidOCR) on demand."""
     import subprocess
     req_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'requirements-ocr.txt')
     if not os.path.exists(req_file):
@@ -690,6 +690,27 @@ def _ensure_ocr_dependencies():
     )
 
 
+def _handle_deps_status(payload=None):
+    """Report which runtime dependencies are available (no downloads)."""
+    import importlib
+
+    def has(name):
+        try:
+            importlib.import_module(name)
+            return True
+        except Exception:
+            return False
+
+    return {
+        'ok': True,
+        'python': sys.executable,
+        'venv': sys.prefix,
+        'zeekrEvApi': has('zeekr_ev_api'),
+        'pypdf': has('pypdf'),
+        'ocr': has('pypdfium2') and has('PIL') and has('rapidocr_onnxruntime'),
+    }
+
+
 def _handle_install_deps(payload):
     """Install-time setup of the Python venv, API client, PDF and OCR stack."""
     try:
@@ -697,7 +718,7 @@ def _handle_install_deps(payload):
         _reexec_into_venv('install_deps', payload)
         _ensure_ocr_dependencies()
         import pypdf  # noqa: F401
-        import pymupdf  # noqa: F401
+        import pypdfium2  # noqa: F401
         import rapidocr_onnxruntime  # noqa: F401
 
         return {'ok': True, 'python': sys.executable, 'ocr': True}
@@ -711,6 +732,7 @@ def _handle_invoice_action(action, payload):
     needs_pdf = action == 'invoice_fetch' or (
         action == 'invoice_parse' and bool(payload.get('pdfBase64') or payload.get('pdfPath'))
     )
+    # invoice_imap_test only logs in and selects the configured folder.
     if needs_pdf:
         try:
             import pypdf  # noqa: F401
@@ -735,6 +757,10 @@ def _handle_invoice_action(action, payload):
 
 def main() -> int:
     action, payload = load_payload()
+
+    if action == 'deps_status':
+        print(json.dumps(_handle_deps_status(payload)))
+        return 0
 
     if action == 'install_deps':
         print(json.dumps(_handle_install_deps(payload)))

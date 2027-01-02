@@ -1,4 +1,15 @@
-pymupdf==1.26.7
+# Optional local OCR stack (installed at adapter installation by common.install)
+pypdfium2==5.16.1
 pillow==13.1.0
 rapidocr_onnxruntime==1.2.3
+opencv-python==5.1.0.95
 opencv-python-headless==5.1.0.95
+onnxruntime==1.32.0
+numpy==2.6.0
+protobuf==7.37.1
+flatbuffers==26.12.11
+packaging==26.4
+pyclipper==1.4.0
+PyYAML==6.0.5
+shapely==2.2.0
+six==1.17.0

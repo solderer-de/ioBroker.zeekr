@@ -3,120 +3,317 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zeekr Invoice Upload</title>
+    <title>Zeekr Invoices</title>
     <script src="../../lib/js/socket.io.js"></script>
     <style>
       body { margin: 0; padding: 20px; font-family: Arial, sans-serif; background: #f3f6fb; color: #17212b; }
-      .box { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
-      h3 { margin-top: 0; }
-      .row { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
-      label { font-weight: 600; }
-      input[type="text"] { padding: 8px 10px; border: 1px solid #c7d2e0; border-radius: 4px; }
-      .status { font-size: 13px; color: #5c6b82; min-height: 18px; }
-      .ok { color: #1a7f37; } .err { color: #b42318; }
+      .box { max-width: 980px; margin: 0 auto 18px; padding: 22px; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+      h3 { margin: 0 0 10px; } h4 { margin: 18px 0 8px; }
+      .row { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+      .inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      label { font-weight: 600; font-size: 13px; }
+      input[type="text"], input[type="number"], select { padding: 7px 9px; border: 1px solid #c7d2e0; border-radius: 4px; font: inherit; }
+      .status { font-size: 13px; color: #5c6b82; min-height: 18px; white-space: pre-wrap; }
+      .ok { color: #1a7f37; } .err { color: #b42318; } .warn { color: #9a6700; }
       progress { width: 100%; height: 10px; }
-      button { border: none; border-radius: 4px; padding: 10px 16px; cursor: pointer; font-weight: 600; background: #2d6cdf; color: #fff; }
+      button { border: none; border-radius: 4px; padding: 9px 14px; cursor: pointer; font-weight: 600; background: #2d6cdf; color: #fff; }
+      button.secondary { background: #5c6b82; }
+      button.danger { background: #b42318; }
       button:disabled { background: #9db4d8; cursor: default; }
-      .hint { margin-top: 16px; font-size: 13px; color: #5c6b82; }
-      ul { padding-left: 18px; }
-      li { margin: 6px 0; font-size: 13px; }
+      .hint { margin-top: 12px; font-size: 13px; color: #5c6b82; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { border-bottom: 1px solid #e4eaf2; padding: 8px 6px; vertical-align: top; text-align: left; }
+      th { background: #f7f9fc; font-size: 12px; color: #4b5a70; }
+      td input { width: 92px; }
+      td input.wide { width: 170px; }
+      .pending-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+      .pending-actions button { padding: 6px 10px; font-size: 12px; }
+      .muted { color: #5c6b82; font-size: 12px; }
+      .card { border: 1px solid #e4eaf2; border-radius: 6px; padding: 10px; margin: 8px 0; }
     </style>
   </head>
   <body>
     <div class="box">
-      <h3>Zeekr Invoice Upload (PDF / OCR)</h3>
-      <p class="hint">
-        Upload invoice PDFs from this PC or phone (including scanned PDFs — OCR is used automatically when no text
-        layer is found). High-confidence invoices are imported directly; uncertain ones are queued for review in
-        <code>energy.invoicePending</code>. Nothing is extracted or converted manually.
-      </p>
-      <div class="row">
+      <h3>Zeekr Invoices — IMAP, Upload &amp; Review</h3>
+      <div class="inline">
         <label for="instance">Instance</label>
         <input id="instance" type="text" value="zeekr.0" />
+        <label for="vehicle">Vehicle</label>
+        <select id="vehicle"></select>
+        <button id="refreshBtn" type="button" class="secondary">Refresh status</button>
       </div>
+      <div class="status" id="overviewStatus"></div>
+      <div class="inline" style="margin-top:10px">
+        <button id="checkBtn" type="button">Check invoice inbox now</button>
+        <button id="testImapBtn" type="button" class="secondary">Test IMAP connection</button>
+      </div>
+      <div class="status" id="imapStatus"></div>
+      <div class="status" id="resultStatus"></div>
+    </div>
+
+    <div class="box">
+      <h4>Upload invoice PDFs (PDF / OCR)</h4>
+      <p class="hint">
+        Select one or more PDFs (including scanned/image-only invoices — OCR runs locally). High-confidence invoices
+        are imported automatically; uncertain ones appear below for review.
+      </p>
       <div class="row">
-        <label for="files">Invoice PDFs</label>
         <input id="files" type="file" accept=".pdf,application/pdf" multiple />
       </div>
       <div class="row">
         <button id="uploadBtn" type="button" disabled>Upload &amp; import</button>
         <progress id="progress" value="0" max="100"></progress>
-        <div class="status" id="status"></div>
+        <div class="status" id="uploadStatus"></div>
       </div>
-      <div class="row">
-        <label>Results</label>
-        <ul id="results"><li class="hint">No uploads yet.</li></ul>
-      </div>
-      <div class="row">
-        <button id="closeBtn" type="button" onclick="window.close()">Close</button>
-      </div>
-      <div class="hint">
-        The first scanned PDF may need extra OCR packages (installed once into the adapter Python environment).
-        This can take a little longer than text PDFs.
-      </div>
+      <div class="hint" id="ocrHint">The first scanned PDF may install OCR packages once into the adapter environment.</div>
     </div>
+
+    <div class="box">
+      <h4>Pending invoices <span id="pendingCount" class="muted"></span></h4>
+      <div id="pendingList" class="status">Loading…</div>
+    </div>
+
     <script type="text/javascript">
       var CHUNK_SIZE = 2046 * 1024;
       var socket;
       var busy = false;
+      var vehicles = [];
+      var currentVin = '';
 
-      function readChunk(file, start, end) {
-        return new Promise(function (resolve, reject) {
-          var reader = new FileReader();
-          reader.onload = function () {
-            var base64 = String(reader.result).split(',')[1] || '';
-            resolve(base64);
-          };
-          reader.onerror = function () { reject(new Error('cannot read file')); };
-          reader.readAsDataURL(file.slice(start, end));
-        });
+      function el(id) { return document.getElementById(id); }
+      function setStatus(id, text, cls) {
+        var node = el(id);
+        node.textContent = text || '';
+        node.className = 'status' + (cls ? ' ' + cls : '');
       }
 
       function sendTo(instance, command, message, timeoutMs) {
         return new Promise(function (resolve, reject) {
           var done = false;
           var timer = setTimeout(function () {
-            if (!done) {
-              done = true;
-              reject(new Error('timeout waiting for adapter response'));
-            }
-          }, timeoutMs || 600000);
+            if (!done) { done = true; reject(new Error('timeout waiting for adapter response')); }
+          }, timeoutMs || 120000);
           try {
             socket.emit('sendTo', instance, command, message, function (res) {
               if (done) return;
               done = true;
               clearTimeout(timer);
-              if (res && res.ok === false) {
-                reject(new Error(res.error || 'failed'));
-              } else {
-                resolve(res);
-              }
+              if (res && res.ok === false) reject(new Error(res.error || 'failed'));
+              else resolve(res);
             });
           } catch (err) {
-            if (!done) {
-              done = true;
-              clearTimeout(timer);
-              reject(err);
-            }
+            if (!done) { done = true; clearTimeout(timer); reject(err); }
           }
         });
       }
 
-      function setStatus(text, cls) {
-        var el = document.getElementById('status');
-        el.textContent = text;
-        el.className = 'status' + (cls ? ' ' + cls : '');
+      function instanceName() { return el('instance').value.trim() || 'zeekr.0'; }
+
+      function readChunk(file, start, end) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(String(reader.result).split(',')[1] || ''); };
+          reader.onerror = function () { reject(new Error('cannot read file')); };
+          reader.readAsDataURL(file.slice(start, end));
+        });
       }
 
-      function addResult(text, cls) {
-        var ul = document.getElementById('results');
-        if (ul.firstChild && ul.firstChild.className === 'hint') {
-          ul.innerHTML = '';
+      function fillVehicles(list) {
+        vehicles = list || [];
+        var select = el('vehicle');
+        var selected = currentVin || select.value;
+        select.innerHTML = '';
+        vehicles.forEach(function (v) {
+          var option = document.createElement('option');
+          option.value = v.vin || v.idBase;
+          option.textContent = (v.name || v.vin || v.idBase) + (v.vin ? ' (' + v.vin + ')' : '');
+          select.appendChild(option);
+        });
+        if (selected && Array.prototype.some.call(select.options, function (o) { return o.value === selected; })) {
+          select.value = selected;
+        } else if (select.options.length) {
+          select.selectedIndex = 0;
         }
-        var li = document.createElement('li');
-        li.textContent = text;
-        if (cls) li.className = cls;
-        ul.appendChild(li);
+        currentVin = select.value;
+      }
+
+      function renderOverview(data) {
+        if (!data || data.ok === false) {
+          setStatus('overviewStatus', (data && data.error) || 'Could not read invoice status', 'err');
+          return;
+        }
+        fillVehicles(data.vehicles);
+        var imap = data.imapEnabled ? (data.imapConfigured ? 'IMAP import configured' : 'IMAP import enabled but not configured') : 'IMAP import disabled';
+        var lines = [
+          'Vehicle: ' + (data.name || data.vin || data.idBase),
+          imap,
+          'OCR: ' + (data.ocrEnabled ? 'enabled' : 'disabled'),
+          'Last inbox check: ' + (data.lastCheck || 'never'),
+          'Last inbox error: ' + (data.lastError || 'none'),
+        ];
+        setStatus('overviewStatus', lines.join('\n'));
+        setStatus('resultStatus', data.result || '');
+        el('checkBtn').disabled = !data.imapEnabled || !data.imapConfigured;
+        el('testImapBtn').disabled = !data.imapEnabled || !data.imapConfigured;
+        renderPending(data.pending || []);
+      }
+
+      function field(labelText, value, cls) {
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.value = value === null || value === undefined ? '' : String(value);
+        if (cls) input.className = cls;
+        var wrap = document.createElement('label');
+        wrap.textContent = labelText + ' ';
+        wrap.appendChild(input);
+        wrap.appendChild(document.createElement('br'));
+        wrap.style.fontWeight = '400';
+        return { wrap: wrap, input: input };
+      }
+
+      function renderPending(pending) {
+        var host = el('pendingList');
+        host.innerHTML = '';
+        el('pendingCount').textContent = pending.length ? '(' + pending.length + ')' : '';
+        if (!pending.length) {
+          host.textContent = 'No pending invoices.';
+          return;
+        }
+        var table = document.createElement('table');
+        table.innerHTML = '<thead><tr><th>Invoice</th><th>Provider / source</th><th>Values (editable)</th><th>Time (ISO UTC)</th><th>Confidence / warnings</th><th></th></tr></thead><tbody></tbody>';
+        var tbody = table.querySelector('tbody');
+        pending.forEach(function (entry) {
+          var tr = document.createElement('tr');
+          var td1 = document.createElement('td');
+          td1.textContent = entry.invoice || entry.id || '?';
+          var detail = document.createElement('div');
+          detail.className = 'muted';
+          detail.textContent = (entry.precision || '') + (entry.filename ? ' · ' + entry.filename : '');
+          td1.appendChild(detail);
+          tr.appendChild(td1);
+
+          var td2 = document.createElement('td');
+          td2.textContent = entry.provider || 'unknown';
+          var src = document.createElement('div');
+          src.className = 'muted';
+          src.textContent = [entry.source, entry.from, entry.subject].filter(Boolean).join(' · ').slice(0, 220);
+          td2.appendChild(src);
+          tr.appendChild(td2);
+
+          var td3 = document.createElement('td');
+          var kwh = field('kWh', entry.kwh);
+          var cost = field('€', entry.cost);
+          var tariff = field('Tariff', entry.tariff || entry.provider || '');
+          td3.appendChild(kwh.wrap);
+          td3.appendChild(cost.wrap);
+          td3.appendChild(tariff.wrap);
+          tr.appendChild(td3);
+
+          var td4 = document.createElement('td');
+          var start = field('Start', entry.start, 'wide');
+          var end = field('End', entry.end, 'wide');
+          td4.appendChild(start.wrap);
+          td4.appendChild(end.wrap);
+          tr.appendChild(td4);
+
+          var td5 = document.createElement('td');
+          td5.textContent = (entry.confidence !== undefined ? 'confidence ' + entry.confidence : '');
+          var warn = document.createElement('div');
+          warn.className = 'muted';
+          warn.textContent = (entry.warnings || []).join('; ');
+          td5.appendChild(warn);
+          tr.appendChild(td5);
+
+          var td6 = document.createElement('td');
+          var actions = document.createElement('div');
+          actions.className = 'pending-actions';
+          var approve = document.createElement('button');
+          approve.type = 'button';
+          approve.textContent = 'Approve';
+          approve.addEventListener('click', function () {
+            resolvePending({
+              id: entry.id || entry.invoice,
+              action: 'approve',
+              kwh: kwh.input.value || undefined,
+              cost: cost.input.value || undefined,
+              tariff: tariff.input.value || undefined,
+              start: start.input.value || undefined,
+              end: end.input.value || undefined,
+            });
+          });
+          var reject = document.createElement('button');
+          reject.type = 'button';
+          reject.className = 'danger';
+          reject.textContent = 'Reject';
+          reject.addEventListener('click', function () {
+            resolvePending({ id: entry.id || entry.invoice, action: 'reject' });
+          });
+          actions.appendChild(approve);
+          actions.appendChild(reject);
+          td6.appendChild(actions);
+          tr.appendChild(td6);
+          tbody.appendChild(tr);
+        });
+        host.appendChild(table);
+      }
+
+      async function refreshOverview() {
+        try {
+          var data = await sendTo(instanceName(), 'getInvoiceOverview', { vin: currentVin }, 30000);
+          renderOverview(data);
+          return data;
+        } catch (err) {
+          setStatus('overviewStatus', 'Status failed: ' + err.message, 'err');
+        }
+      }
+
+      async function resolvePending(action) {
+        setStatus('resultStatus', 'Processing review action…');
+        try {
+          var res = await sendTo(instanceName(), 'resolvePendingInvoice', { vin: currentVin, actions: [action] }, 120000);
+          if (res && res.overview) renderOverview(res.overview);
+          else await refreshOverview();
+          setStatus('resultStatus', (res && res.message) || 'Done.', 'ok');
+        } catch (err) {
+          setStatus('resultStatus', 'Review failed: ' + err.message, 'err');
+        }
+      }
+
+      async function uploadFiles() {
+        if (busy) return;
+        var files = Array.from(el('files').files || []);
+        if (!files.length) { setStatus('uploadStatus', 'Please select at least one PDF.', 'err'); return; }
+        busy = true;
+        el('uploadBtn').disabled = true;
+        try {
+          for (var i = 0; i < files.length; i += 1) {
+            var file = files[i];
+            var uploadId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            var total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+            var fileId = null;
+            for (var index = 0; index < total; index += 1) {
+              var start = index * CHUNK_SIZE;
+              var data = await readChunk(file, start, Math.min(file.size, start + CHUNK_SIZE));
+              var chunk = await sendTo(instanceName(), 'uploadInvoiceChunk', {
+                uploadId: uploadId, filename: file.name, chunkIndex: index, chunkTotal: total, data: data,
+              }, 120000);
+              el('progress').value = Math.round(((i + (index + 1) / total) / files.length) * 50);
+              setStatus('uploadStatus', 'Uploading ' + file.name + ' (' + (i + 1) + '/' + files.length + '): chunk ' + (index + 1) + '/' + total);
+              if (chunk && chunk.complete) fileId = chunk.fileId;
+            }
+            if (!fileId) throw new Error('upload did not complete for ' + file.name);
+            setStatus('uploadStatus', 'Parsing ' + file.name + ' (PDF/OCR)…');
+            var parsed = await sendTo(instanceName(), 'parseInvoiceFile', { fileId: fileId, filename: file.name }, 600000);
+            el('progress').value = Math.round(((i + 1) / files.length) * 100);
+            setStatus('uploadStatus', file.name + ': ' + (parsed.message || 'done'), parsed.ok === false ? 'err' : 'ok');
+            await refreshOverview();
+          }
+        } catch (err) {
+          setStatus('uploadStatus', 'Upload/parse failed: ' + err.message, 'err');
+        } finally {
+          busy = false;
+          el('uploadBtn').disabled = false;
+        }
       }
 
       function createSocket() {
@@ -127,67 +324,38 @@
 
       try {
         socket = createSocket();
-      } catch (e) {
-        setStatus('No connection to ioBroker: ' + e.message, 'err');
-      }
-      if (socket) {
         socket.on('connect', function () {
-          document.getElementById('uploadBtn').disabled = false;
-          setStatus('Connected. Select one or more invoice PDFs.');
+          el('uploadBtn').disabled = false;
+          setStatus('overviewStatus', 'Connected. Loading invoice status…');
+          refreshOverview();
         });
         socket.on('connect_error', function () {
-          setStatus('Connection failed. Are you logged in to ioBroker?', 'err');
+          setStatus('overviewStatus', 'Connection failed. Are you logged in to ioBroker?', 'err');
         });
+      } catch (e) {
+        setStatus('overviewStatus', 'No connection to ioBroker: ' + e.message, 'err');
       }
 
-      document.getElementById('uploadBtn').addEventListener('click', async function () {
-        if (busy) return;
-        var instance = document.getElementById('instance').value.trim() || 'zeekr.0';
-        var files = Array.from(document.getElementById('files').files || []);
-        if (!files.length) {
-          setStatus('Please select at least one PDF.', 'err');
-          return;
-        }
-        busy = true;
-        document.getElementById('uploadBtn').disabled = true;
+      el('refreshBtn').addEventListener('click', refreshOverview);
+      el('vehicle').addEventListener('change', function () { currentVin = el('vehicle').value; refreshOverview(); });
+      el('uploadBtn').addEventListener('click', uploadFiles);
+      el('checkBtn').addEventListener('click', async function () {
+        setStatus('imapStatus', 'Checking inbox…');
         try {
-          for (var i = 0; i < files.length; i += 1) {
-            var file = files[i];
-            var uploadId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-            var total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-            var fileId = null;
-            for (var index = 0; index < total; index += 1) {
-              var start = index * CHUNK_SIZE;
-              var data = await readChunk(file, start, Math.min(file.size, start + CHUNK_SIZE));
-              var chunk = await sendTo(instance, 'uploadInvoiceChunk', {
-                uploadId: uploadId,
-                filename: file.name,
-                chunkIndex: index,
-                chunkTotal: total,
-                data: data,
-              }, 120000);
-              var pct = Math.round(((i + (index + 1) / total) / files.length) * 50);
-              document.getElementById('progress').value = pct;
-              setStatus('Uploading ' + file.name + ' (' + (i + 1) + '/' + files.length + '): chunk ' + (index + 1) + '/' + total);
-              if (chunk && chunk.complete) fileId = chunk.fileId;
-            }
-            if (!fileId) throw new Error('upload did not complete for ' + file.name);
-            setStatus('Parsing ' + file.name + ' (PDF/OCR)…');
-            var parsed = await sendTo(instance, 'parseInvoiceFile', {
-              fileId: fileId,
-              filename: file.name,
-            }, 600000);
-            document.getElementById('progress').value = Math.round(((i + 1) / files.length) * 100);
-            var label = file.name + ': ' + (parsed.message || (parsed.outcomes || []).map(function (o) { return o.outcome; }).join(', '));
-            addResult(label, parsed.ok === false ? 'err' : 'ok');
-          }
-          setStatus('Done.', 'ok');
+          var res = await sendTo(instanceName(), 'invoiceCheckNow', { vin: currentVin }, 600000);
+          await refreshOverview();
+          setStatus('imapStatus', 'Check done: fetched ' + (res.fetched || 0) + ', imported ' + (res.imported || 0) + ', pending ' + (res.pending || 0) + ', failed ' + (res.failed || 0) + (res.error ? ' (' + res.error + ')' : ''), res.ok === false ? 'err' : 'ok');
         } catch (err) {
-          setStatus('Upload/parse failed: ' + err.message, 'err');
-          addResult('Error: ' + err.message, 'err');
-        } finally {
-          busy = false;
-          document.getElementById('uploadBtn').disabled = false;
+          setStatus('imapStatus', 'Check failed: ' + err.message, 'err');
+        }
+      });
+      el('testImapBtn').addEventListener('click', async function () {
+        setStatus('imapStatus', 'Testing IMAP connection…');
+        try {
+          var res = await sendTo(instanceName(), 'invoiceImapTest', {}, 60000);
+          setStatus('imapStatus', res && res.ok ? 'IMAP OK — folder ' + (res.folder || '') + (res.uidValidity ? ' (UIDVALIDITY ' + res.uidValidity + ')' : '') : 'IMAP test failed: ' + ((res && res.error) || 'unknown error'), res && res.ok ? 'ok' : 'err');
+        } catch (err) {
+          setStatus('imapStatus', 'IMAP test failed: ' + err.message, 'err');
         }
       });
     </script>

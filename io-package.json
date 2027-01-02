@@ -196,6 +196,7 @@
     "extractRegion": "EM",
     "pollingInterval": 300,
     "drivePollingInterval": 30,
+    "chargePollingInterval": 30,
     "storeTripPositions": false,
     "vehicleFilter": "",
     "vehicleModel": "",
@@ -223,6 +224,11 @@
     "invoiceImapHost": "",
     "invoiceImapPort": 993,
     "invoiceImapSecure": true,
+    "invoiceImapAuth": "password",
+    "invoiceImapOAuthTokenUrl": "",
+    "invoiceImapOAuthClientId": "",
+    "invoiceImapOAuthClientSecret": "",
+    "invoiceImapOAuthRefreshToken": "",
     "invoiceOcrEnabled": true,
     "invoiceImapUser": "",
     "invoiceImapPassword": "",
@@ -231,6 +237,7 @@
     "invoiceImapErrorFolder": "Error",
     "invoiceImapIntervalMin": 15,
     "invoiceImapVehicle": "",
+    "invoiceProviderVehicles": "",
     "invoiceTimezone": "Europe/Berlin"
   },
   "protectedNative": [
@@ -244,7 +251,9 @@
     "vinIv",
     "abrpApiKey",
     "abrpUserTokens",
-    "invoiceImapPassword"
+    "invoiceImapPassword",
+    "invoiceImapOAuthClientSecret",
+    "invoiceImapOAuthRefreshToken"
   ],
   "encryptedNative": [
     "password",
@@ -257,7 +266,9 @@
     "vinIv",
     "abrpApiKey",
     "abrpUserTokens",
-    "invoiceImapPassword"
+    "invoiceImapPassword",
+    "invoiceImapOAuthClientSecret",
+    "invoiceImapOAuthRefreshToken"
   ],
   "objects": [],
   "instanceObjects": [

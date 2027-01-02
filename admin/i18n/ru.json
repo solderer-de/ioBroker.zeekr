@@ -87,5 +87,15 @@
   "Target vehicle VIN (optional)": "VIN целевого авто (необязательно)",
   "Invoice timezone": "Часовой пояс счета",
   "Upload invoice PDFs (OCR)": "Загрузить PDF счёта (OCR)",
-  "OCR for scanned PDFs": "OCR для сканированных PDF"
+  "OCR for scanned PDFs": "OCR для сканированных PDF",
+  "Invoice import, review & status": "Импорт, проверка и статус счетов",
+  "IMAP authentication": "Аутентификация IMAP",
+  "Password / app password": "Пароль / приложения",
+  "OAuth2": "OAuth2",
+  "OAuth2 token URL": "URL токена OAuth2",
+  "OAuth2 client ID": "ID клиента OAuth2",
+  "OAuth2 client secret": "Секрет клиента OAuth2",
+  "OAuth2 refresh token": "Токен обновления OAuth2",
+  "Charge polling interval (s)": "Интервал опроса при зарядке (с)",
+  "Provider → VIN map (JSON)": "Карта провайдер → VIN (JSON)"
 }

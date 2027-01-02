@@ -2271,7 +2271,7 @@ test('driving detection uses speed or running engine', () => {
     assert.equal(ZeekrAdapter.isVehicleDriving(null), false);
 });
 
-test('drive polling is fast with hysteresis, charge stays at 60s', () => {
+test('drive polling is fast with hysteresis, charge uses configured interval', () => {
     const { ZeekrAdapter } = require('../lib/adapter');
     const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
     adapter.pollingInterval = 300;
@@ -2279,6 +2279,8 @@ test('drive polling is fast with hysteresis, charge stays at 60s', () => {
     assert.equal(adapter.getEffectivePollingInterval(), 300);
     adapter._lastActivePoll = true;
     assert.equal(adapter.getEffectivePollingInterval(), 60);
+    adapter.chargePollingInterval = 30;
+    assert.equal(adapter.getEffectivePollingInterval(), 30);
     adapter.updateDriveState([{ currentSpeed: 50 }]);
     assert.equal(adapter._lastDrivingPoll, true);
     assert.equal(adapter.getEffectivePollingInterval(), 30);
@@ -2288,7 +2290,7 @@ test('drive polling is fast with hysteresis, charge stays at 60s', () => {
     assert.equal(adapter._lastDrivingPoll, true);
     adapter.updateDriveState([{ currentSpeed: 0, engineStatus: 'engine-off' }]);
     assert.equal(adapter._lastDrivingPoll, false);
-    assert.equal(adapter.getEffectivePollingInterval(), 60);
+    assert.equal(adapter.getEffectivePollingInterval(), 30);
 });
 
 test('own logbook settles trips from odometer movement', async () => {
@@ -3512,6 +3514,7 @@ test('invoice import replaces overlapping estimated session and is idempotent', 
         Electra: { kwh: 44.61, cost: 15.17 },
     });
     assert.equal(adapter._states.get('vehicles.vimp.energy.sessionKwh').val, 44.61);
+    assert.equal(adapter._states.get('vehicles.vimp.energy.calibrationRatio').val, 0.891);
 
     // Re-importing the same invoice replaces it instead of duplicating.
     await adapter.setStateAsync('vehicles.vimp.energy.importInvoice', JSON.stringify(payload), false);
@@ -3845,4 +3848,170 @@ test('invoice upload chunk rejects path tricks and oversized upload state', asyn
     assert.equal(saved.complete, true);
     assert.equal(saved.fileId.includes('..'), false);
     assert.equal(fs.existsSync(path.join(tmp, 'invoices', saved.fileId)), true);
+});
+
+test('invoice review overview lists pending entries and resolves approve/reject', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const tmp = fs.mkdtempSync(require('node:path').join(os.tmpdir(), 'zeekr-review-'));
+    const E = require('../lib/energy');
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = { batteryCapacityKwh: 100, chargingEfficiencyPct: 88 };
+    adapter._lastVehicles = [
+        { vin: 'VREV1', name: 'One' },
+        { vin: 'VREV2', name: 'Two' },
+    ];
+    const pending = [
+        {
+            id: 'UN-REV-1',
+            invoice: 'UN-REV-1',
+            provider: 'Electra',
+            kwh: 20,
+            cost: 6.8,
+            start: '2027-01-04T10:00:00Z',
+            end: '2027-01-04T10:20:00Z',
+            warnings: ['test'],
+            confidence: 0.8,
+        },
+        {
+            id: 'UN-REV-2',
+            invoice: 'UN-REV-2',
+            provider: 'Other',
+            kwh: 10,
+            cost: 4,
+            start: '2027-01-04T12:00:00Z',
+            end: '2027-01-04T12:10:00Z',
+        },
+    ];
+    await adapter.setStateAsync('vehicles.vrev1.energy.invoicePending', JSON.stringify(pending), true);
+    const overview = await adapter.getInvoiceOverview('VREV1');
+    assert.equal(overview.ok, true);
+    assert.equal(overview.idBase, 'vehicles.vrev1');
+    assert.equal(overview.pending.length, 2);
+    assert.equal(overview.vehicles.length, 2);
+    const rejected = await adapter.resolvePendingActions('vehicles.vrev1', 'VREV1', E, [
+        { id: 'UN-REV-2', action: 'reject' },
+    ]);
+    assert.match(rejected.message, /rejected/);
+    const approved = await adapter.resolvePendingActions('vehicles.vrev1', 'VREV1', E, [
+        { id: 'UN-REV-1', action: 'approve', cost: 6.9, tariff: 'Electra' },
+    ]);
+    assert.match(approved.message, /imported/);
+    const after = await adapter.getInvoiceOverview('VREV1');
+    assert.equal(after.pending.length, 0);
+    const sessions = JSON.parse(adapter._states.get('vehicles.vrev1.energy.sessionsList').val);
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0].invoice, 'UN-REV-1');
+    assert.equal(sessions[0].cost, 6.9);
+    assert.equal(sessions[0].tariff, 'Electra');
+});
+
+test('IMAP check tracks UIDVALIDITY/lastUid and routes providers to mapped vehicles', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zeekr-uid-'));
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.getAdapterDataBaseDir = () => tmp;
+    adapter.config = {
+        batteryCapacityKwh: 100,
+        chargingEfficiencyPct: 88,
+        invoiceImapEnabled: true,
+        invoiceImapHost: 'imap.example.test',
+        invoiceImapUser: 'u',
+        invoiceImapPassword: 'p',
+        invoiceImapFolder: 'Rechnungen',
+        invoiceImapProcessedFolder: 'Processed',
+        invoiceImapErrorFolder: 'Error',
+        invoiceProviderVehicles: JSON.stringify({ Electra: 'VROUTE2' }),
+    };
+    const carA = { vin: 'VROUTE1', name: 'Car A' };
+    const carB = { vin: 'VROUTE2', name: 'Car B' };
+    adapter._lastVehicles = [carA, carB];
+    const calls = [];
+    let fetchPayload;
+    adapter.runBridge = async (action, payload) => {
+        calls.push({ action, payload });
+        if (action === 'invoice_fetch') {
+            fetchPayload = payload;
+            if (calls.filter(c => c.action === 'invoice_fetch').length === 1) {
+                return { ok: true, uidValidity: '77', lastUid: 5, folder: 'Rechnungen', messages: [] };
+            }
+            return {
+                ok: true,
+                uidValidity: '77',
+                lastUid: 6,
+                folder: 'Rechnungen',
+                messages: [
+                    {
+                        uid: '6',
+                        from: 'Electra <help@go-electra.com>',
+                        subject: 'Rechnung',
+                        invoices: [
+                            {
+                                invoice: 'UN-ROUTE-1',
+                                provider: 'Electra',
+                                kwh: 15,
+                                cost: 5.1,
+                                pricePerKwh: 0.34,
+                                start: '2027-01-05T08:00:00Z',
+                                end: '2027-01-05T08:15:00Z',
+                                confidence: 0.98,
+                                warnings: [],
+                                precision: 'range',
+                                source: 'pdf',
+                            },
+                        ],
+                        errors: [],
+                    },
+                ],
+            };
+        }
+        if (action === 'invoice_mark') {
+            return { ok: true };
+        }
+        return { ok: false, error: `unexpected ${action}` };
+    };
+    const imap = adapter.invoiceImapConfig();
+    const first = await adapter.checkInvoices(carA, imap);
+    assert.equal(first.ok, true);
+    assert.equal(first.fetched, 0);
+    const stateFile = path.join(tmp, 'invoice-imap-state.json');
+    const saved = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(saved['vehicles.vroute1'].uidValidity, '77');
+    assert.equal(saved['vehicles.vroute1'].lastUid, 5);
+    const second = await adapter.checkInvoices(carA, imap);
+    assert.equal(second.ok, true);
+    assert.equal(second.imported, 1);
+    assert.equal(fetchPayload.imapState.lastUid, 5);
+    assert.equal(fetchPayload.imapState.uidValidity, '77');
+    const routedSessions = JSON.parse(adapter._states.get('vehicles.vroute2.energy.sessionsList').val);
+    assert.equal(routedSessions.length, 1);
+    assert.equal(routedSessions[0].invoice, 'UN-ROUTE-1');
+    assert.equal(adapter._states.get('vehicles.vroute1.energy.sessionsList'), undefined);
+    const savedAfter = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(savedAfter['vehicles.vroute1'].lastUid, 6);
+});
+
+test('IMAP config supports OAuth2 required fields', () => {
+    const { ZeekrAdapter } = require('../lib/adapter');
+    const adapter = new ZeekrAdapter({ log: { silly() {}, debug() {}, info() {}, warn() {}, error() {} } });
+    adapter.config = {
+        invoiceImapHost: 'outlook.office365.com',
+        invoiceImapUser: 'user@example.test',
+        invoiceImapAuth: 'oauth2',
+        invoiceImapOAuthTokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+        invoiceImapOAuthClientId: 'cid',
+        invoiceImapOAuthClientSecret: 'secret',
+        invoiceImapOAuthRefreshToken: '',
+    };
+    assert.equal(adapter.isInvoiceImapConfigured(adapter.invoiceImapConfig()), false);
+    adapter.config.invoiceImapOAuthRefreshToken = 'refresh';
+    assert.equal(adapter.isInvoiceImapConfigured(adapter.invoiceImapConfig()), true);
+    adapter.config.invoiceImapAuth = 'password';
+    adapter.config.invoiceImapPassword = '';
+    assert.equal(adapter.isInvoiceImapConfigured(adapter.invoiceImapConfig()), false);
 });

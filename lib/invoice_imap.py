@@ -7,15 +7,19 @@ messages to a processed/error folder (or just mark them seen).
 
 from __future__ import annotations
 
+import base64
 import email
 import email.policy
 import html
 import imaplib
+import json
 import re
 import ssl
+import urllib.parse
+import urllib.request
 from email.utils import parsedate_to_datetime
 
-from invoices import InvoiceError, parse_invoice_pdf, parse_invoice_text
+from invoices import InvoiceError, parse_invoice_image, parse_invoice_pdf, parse_invoice_text
 
 
 def _cfg(payload):
@@ -23,15 +27,30 @@ def _cfg(payload):
     host = str(cfg.get('host') or '').strip()
     user = str(cfg.get('user') or '').strip()
     password = str(cfg.get('password') or '')
-    if not host or not user or not password:
-        raise InvoiceError('IMAP host, user and password are required')
+    auth = str(cfg.get('auth') or 'password').strip().lower()
+    oauth_refresh = str(cfg.get('oauthRefreshToken') or '')
+    oauth_client_id = str(cfg.get('oauthClientId') or '')
+    oauth_client_secret = str(cfg.get('oauthClientSecret') or '')
+    oauth_token_url = str(cfg.get('oauthTokenUrl') or '').strip()
+    if not host or not user:
+        raise InvoiceError('IMAP host and user are required')
+    if auth == 'oauth2':
+        if not (oauth_refresh and oauth_client_id and oauth_client_secret and oauth_token_url):
+            raise InvoiceError('OAuth2 requires token URL, client id/secret and refresh token')
+    elif not password:
+        raise InvoiceError('IMAP password is required')
     port = int(cfg.get('port') or (993 if cfg.get('secure', True) else 143))
     return {
         'host': host,
         'port': port,
         'secure': bool(cfg.get('secure', True)),
+        'auth': auth,
         'user': user,
         'password': password,
+        'oauthRefreshToken': oauth_refresh,
+        'oauthClientId': oauth_client_id,
+        'oauthClientSecret': oauth_client_secret,
+        'oauthTokenUrl': oauth_token_url,
         'folder': str(cfg.get('folder') or 'Rechnungen'),
         'processedFolder': str(cfg.get('processedFolder') or ''),
         'errorFolder': str(cfg.get('errorFolder') or ''),
@@ -42,13 +61,62 @@ def _cfg(payload):
     }
 
 
+def _imap_utf7_encode(value):
+    """RFC 3501 modified UTF-7 folder name encoding (needed for umlauts)."""
+    out = []
+    pending = []
+
+    def flush():
+        if pending:
+            raw = ''.join(pending).encode('utf-16-be')
+            encoded = base64.b64encode(raw).decode('ascii').rstrip('=').replace('/', ',')
+            out.append('&' + encoded + '-')
+            pending.clear()
+
+    for ch in str(value or ''):
+        if 0x20 <= ord(ch) <= 0x7E:
+            flush()
+            out.append('&-' if ch == '&' else ch)
+        else:
+            pending.append(ch)
+    flush()
+    return ''.join(out)
+
+
 def _quote_mailbox(name):
-    name = str(name or '')
+    name = _imap_utf7_encode(str(name or ''))
     if not name:
         return '""'
     if re.search(r'[\s"\\()]', name):
         return '"' + name.replace('\\', '\\\\').replace('"', '\\"') + '"'
     return name
+
+
+def _oauth_access_token(cfg):
+    data = urllib.parse.urlencode(
+        {
+            'grant_type': 'refresh_token',
+            'refresh_token': cfg['oauthRefreshToken'],
+            'client_id': cfg['oauthClientId'],
+            'client_secret': cfg['oauthClientSecret'],
+        }
+    ).encode('utf-8')
+    request = urllib.request.Request(
+        cfg['oauthTokenUrl'],
+        data=data,
+        method='POST',
+        headers={'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json'},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            payload = json.loads(response.read().decode('utf-8'))
+    except Exception as exc:
+        raise InvoiceError(f'OAuth2 token request failed: {exc}') from exc
+    token = str(payload.get('access_token') or '')
+    if not token:
+        error = str(payload.get('error_description') or payload.get('error') or 'no access_token')
+        raise InvoiceError(f'OAuth2 token request failed: {error[:200]}')
+    return token
 
 
 def _connect(cfg):
@@ -59,7 +127,17 @@ def _connect(cfg):
     else:
         client = imaplib.IMAP4(cfg['host'], cfg['port'], timeout=cfg['timeout'])
         client.starttls(ssl_context=ssl.create_default_context())
-    client.login(cfg['user'], cfg['password'])
+    if cfg['auth'] == 'oauth2':
+        token = _oauth_access_token(cfg)
+        auth_string = f"user={cfg['user']}\x01auth=Bearer {token}\x01\x01".encode('utf-8')
+        try:
+            status, _ = client.authenticate('XOAUTH2', lambda _: auth_string)
+            if status != 'OK':
+                raise InvoiceError('XOAUTH2 authentication failed')
+        except imaplib.IMAP4.error as exc:
+            raise InvoiceError(f'XOAUTH2 authentication failed: {str(exc)[:160]}') from exc
+    else:
+        client.login(cfg['user'], cfg['password'])
     return client
 
 
@@ -81,7 +159,12 @@ def _extract_message_parts(msg):
         filename = part.get_filename() or ''
         payload = part.get_payload(decode=True) or b''
         if ctype == 'application/pdf' or filename.lower().endswith('.pdf'):
-            attachments.append((filename or 'invoice.pdf', payload))
+            attachments.append((filename or 'invoice.pdf', payload, 'pdf'))
+            continue
+        if ctype in ('image/jpeg', 'image/png', 'image/webp') or filename.lower().endswith(
+            ('.jpg', '.jpeg', '.png', '.webp')
+        ):
+            attachments.append((filename or 'invoice-image', payload, 'image'))
             continue
         if disposition == 'attachment':
             continue
@@ -111,20 +194,25 @@ def _parse_message(uid, raw, timezone_name, ocr=True):
     invoices = []
     errors = []
     filenames = []
-    for filename, data in attachments:
+    for filename, data, kind in attachments:
         filenames.append(filename)
         try:
             if not data:
-                raise InvoiceError('empty PDF attachment')
-            parsed = parse_invoice_pdf(
-                data,
-                sender=sender,
-                subject=subject,
-                filename=filename,
-                timezone_name=timezone_name,
-                ocr=ocr,
-            )
-            parsed['source'] = 'pdf-ocr' if parsed.get('ocr') else 'pdf'
+                raise InvoiceError('empty attachment')
+            if kind == 'image':
+                parsed = parse_invoice_image(
+                    data, sender=sender, subject=subject, filename=filename, timezone_name=timezone_name
+                )
+            else:
+                parsed = parse_invoice_pdf(
+                    data,
+                    sender=sender,
+                    subject=subject,
+                    filename=filename,
+                    timezone_name=timezone_name,
+                    ocr=ocr,
+                )
+                parsed['source'] = 'pdf-ocr' if parsed.get('ocr') else 'pdf'
             parsed['filename'] = filename
             invoices.append(parsed)
         except Exception as exc:  # keep processing other attachments
@@ -183,6 +271,16 @@ def _move_uid(client, uid, target):
     return True
 
 
+def _uid_validity(client):
+    try:
+        typ, data = client.response('UIDVALIDITY')
+        if typ == 'UIDVALIDITY' and data and data[0]:
+            return data[0].decode() if isinstance(data[0], bytes) else str(data[0])
+    except Exception:
+        pass
+    return ''
+
+
 def _invoice_fetch(payload, cfg):
     client = None
     try:
@@ -190,16 +288,37 @@ def _invoice_fetch(payload, cfg):
         status, _ = client.select(_quote_mailbox(cfg['folder']), readonly=False)
         if status != 'OK':
             raise InvoiceError(f'cannot select folder {cfg["folder"]}')
-        status, data = client.uid('SEARCH', None, 'UNSEEN')
+        uid_validity = _uid_validity(client)
+        state = (payload or {}).get('imapState') or {}
+        last_uid = 0
+        if state and str(state.get('uidValidity') or '') == uid_validity:
+            if not state.get('folder') or str(state.get('folder')) == cfg['folder']:
+                try:
+                    last_uid = max(0, int(state.get('lastUid') or 0))
+                except (TypeError, ValueError):
+                    last_uid = 0
+        # Track processed UIDs instead of relying on UNSEEN: already opened
+        # invoice mails must be processed too. UIDVALIDITY resets the cursor.
+        status, data = client.uid('SEARCH', None, 'ALL')
         if status != 'OK':
             raise InvoiceError('IMAP search failed')
-        uids = (data[0] or b'').split()[: cfg['limit']]
+        all_uids = []
+        for token in (data[0] or b'').split():
+            try:
+                value = int(token)
+            except (TypeError, ValueError):
+                continue
+            if value > last_uid:
+                all_uids.append(value)
+        all_uids.sort()
+        uids = [str(uid).encode() for uid in all_uids[: cfg['limit']]]
         messages = []
         for uid in uids:
+            uid_text = uid.decode()
             status, msg_data = client.uid('FETCH', uid, '(BODY.PEEK[])')
             if status != 'OK':
                 messages.append(
-                    {'uid': uid.decode(), 'from': '', 'subject': '', 'date': '', 'attachments': [], 'invoices': [], 'errors': ['IMAP fetch failed']}
+                    {'uid': uid_text, 'from': '', 'subject': '', 'date': '', 'attachments': [], 'invoices': [], 'errors': ['IMAP fetch failed']}
                 )
                 continue
             raw = b''
@@ -209,11 +328,17 @@ def _invoice_fetch(payload, cfg):
                     break
             if not raw:
                 messages.append(
-                    {'uid': uid.decode(), 'from': '', 'subject': '', 'date': '', 'attachments': [], 'invoices': [], 'errors': ['empty message']}
+                    {'uid': uid_text, 'from': '', 'subject': '', 'date': '', 'attachments': [], 'invoices': [], 'errors': ['empty message']}
                 )
                 continue
-            messages.append(_parse_message(uid.decode(), raw, cfg['timezone'], ocr=cfg['ocr']))
-        return {'ok': True, 'messages': messages}
+            messages.append(_parse_message(uid_text, raw, cfg['timezone'], ocr=cfg['ocr']))
+        return {
+            'ok': True,
+            'messages': messages,
+            'uidValidity': uid_validity,
+            'lastUid': max(all_uids) if all_uids else last_uid,
+            'folder': cfg['folder'],
+        }
     finally:
         if client is not None:
             try:
@@ -265,6 +390,29 @@ def _invoice_mark(payload, cfg):
                 pass
 
 
+def _invoice_test(payload, cfg):
+    client = None
+    try:
+        client = _connect(cfg)
+        status, _ = client.select(_quote_mailbox(cfg['folder']), readonly=True)
+        if status != 'OK':
+            raise InvoiceError(f'cannot select folder {cfg["folder"]}')
+        uid_validity = ''
+        try:
+            typ, data = client.response('UIDVALIDITY')
+            if typ == 'UIDVALIDITY' and data and data[0]:
+                uid_validity = data[0].decode() if isinstance(data[0], bytes) else str(data[0])
+        except Exception:
+            uid_validity = ''
+        return {'ok': True, 'folder': cfg['folder'], 'uidValidity': uid_validity}
+    finally:
+        if client is not None:
+            try:
+                client.logout()
+            except Exception:
+                pass
+
+
 def handle_imap_action(action, payload):
     try:
         cfg = _cfg(payload)
@@ -272,6 +420,8 @@ def handle_imap_action(action, payload):
             return _invoice_fetch(payload, cfg)
         if action == 'invoice_mark':
             return _invoice_mark(payload, cfg)
+        if action == 'invoice_imap_test':
+            return _invoice_test(payload, cfg)
         raise InvoiceError(f'unknown IMAP action: {action}')
     except InvoiceError as exc:
         return {'ok': False, 'error': str(exc)}

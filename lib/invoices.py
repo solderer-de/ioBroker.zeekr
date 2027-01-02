@@ -176,6 +176,22 @@ def extract_invoice_number(text):
             if 3 <= len(value) <= 64 and any(ch.isdigit() for ch in value) and not re.fullmatch(
                 r'\d{1,2}[./]\d{1,2}[./]\d{2,4}', value
             ):
+                # OCR often inserts spaces around dashes/digits; normalize only
+                # tokens that clearly look like IDs.
+                if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._/\-]*', value) and re.search(r'\d', value):
+                    compact = re.sub(r'\s+', '', value)
+                    if len(compact) >= 3:
+                        return compact
+                return value
+    # OCR may garble the label itself; look for common invoice-number shapes.
+    fallback_patterns = [
+        r'\b(?:UN|RE|INV|RG|FA|BILL|INVOICE)[-_ ]?\d{4,10}[-_ ]?\d{2,8}\b',
+        r'\b[A-Z]{2,4}[-_/]\d{2,6}[-_/]\d{2,8}\b',
+    ]
+    for pattern in fallback_patterns:
+        for match in re.finditer(pattern, text):
+            value = re.sub(r'\s+', '', match.group(0)).rstrip('.,;:')
+            if 4 <= len(value) <= 64:
                 return value
     return ''
 
@@ -481,32 +497,89 @@ def extract_pdf_text(data):
         from pypdf import PdfReader  # type: ignore
     except ImportError as exc:  # pragma: no cover - exercised only without dependency
         raise InvoiceError('pypdf is not installed (pip install -r requirements.txt)') from exc
-    reader = PdfReader(io.BytesIO(data))
+    try:
+        reader = PdfReader(io.BytesIO(data))
+    except Exception as exc:
+        raise InvoiceError(f'cannot open PDF: {exc}') from exc
+    if getattr(reader, 'is_encrypted', False):
+        raise InvoiceError('encrypted/password-protected PDF is not supported')
     return '\n'.join((page.extract_text() or '') for page in reader.pages)
 
 
-def _load_pymupdf():
+def ocr_image_bytes(data, suffix='.png', language='deu+eng'):
+    """OCR a single image attachment using tesseract or local RapidOCR."""
+    tesseract = shutil.which('tesseract')
+    handle, image_path = tempfile.mkstemp(prefix='zeekr-img-', suffix=suffix or '.img')
+    os.close(handle)
     try:
-        return _import_with_ocr_install('pymupdf')
-    except InvoiceError:
-        return _import_with_ocr_install('fitz')
+        with open(image_path, 'wb') as fh:
+            fh.write(data)
+        if tesseract:
+            cmd = [tesseract, image_path, 'stdout', '--psm', '6', '-l', language]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            if proc.returncode != 0:
+                proc = subprocess.run(
+                    [tesseract, image_path, 'stdout', '--psm', '6'], capture_output=True, text=True, timeout=90
+                )
+            return proc.stdout if proc.returncode == 0 else ''
+        module = _import_with_ocr_install('rapidocr_onnxruntime')
+        result = module.RapidOCR()(image_path)
+        if isinstance(result, tuple):
+            result = result[0]
+        if not result:
+            return ''
+        lines = []
+        for item in result:
+            if isinstance(item, (list, tuple)) and len(item) >= 2 and item[1]:
+                lines.append(str(item[1]))
+        return '\n'.join(lines)
+    finally:
+        try:
+            os.unlink(image_path)
+        except OSError:
+            pass
 
 
-def ocr_pdf_text(data, language='deu+eng', max_pages=3, dpi=200):
-    """Render PDF pages with PyMuPDF and OCR them via tesseract or RapidOCR."""
-    fitz = _load_pymupdf()
+def parse_invoice_image(data, sender='', subject='', filename='', timezone_name='Europe/Berlin'):
+    suffix = os.path.splitext(filename)[1].lower()
+    if suffix not in ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff'):
+        suffix = '.png'
+    text = ocr_image_bytes(data, suffix=suffix)
+    if not text.strip():
+        raise InvoiceError('OCR returned no text from image attachment')
+    parsed = parse_invoice_text(text, sender=sender, subject=subject, filename=filename, timezone_name=timezone_name)
+    parsed['ocr'] = True
+    parsed['source'] = 'image-ocr'
+    return parsed
+
+
+def _load_pdfium():
+    return _import_with_ocr_install('pypdfium2')
+
+
+def ocr_pdf_text(data, language='deu+eng', max_pages=3, dpi=300):
+    """Render PDF pages with permissively licensed pypdfium2 and OCR them."""
+    pdfium = _load_pdfium()
+    image_module = _import_with_ocr_install('PIL.Image')
+    image_ops = _import_with_ocr_install('PIL.ImageOps')
     tesseract = shutil.which('tesseract')
     rapid_engine = None
     page_texts = []
-    doc = fitz.open(stream=data, filetype='pdf')
+    doc = pdfium.PdfDocument(data)
     try:
         for index in range(min(len(doc), max_pages)):
-            page = doc.load_page(index)
-            pix = page.get_pixmap(dpi=dpi, alpha=False)
+            page = doc[index]
+            bitmap = page.render(scale=dpi / 72.0, grayscale=True)
+            image = bitmap.to_pil()
+            if image.mode != 'L':
+                image = image.convert('L')
+            # Light OCR preprocessing: grayscale + autocontrast helps both
+            # tesseract and RapidOCR on washed-out scans.
+            image = image_ops.autocontrast(image)
             handle, image_path = tempfile.mkstemp(prefix='zeekr-ocr-', suffix='.png')
             os.close(handle)
             try:
-                pix.save(image_path)
+                image.save(image_path, 'PNG')
                 if tesseract:
                     cmd = [tesseract, image_path, 'stdout', '--psm', '6']
                     if language:
@@ -631,7 +704,7 @@ def parse_invoice_action(action, payload):
             parsed = parse_invoice_text(payload.get('text') or '', sender, subject, filename, timezone_name)
             parsed['source'] = 'text'
         return {'ok': True, 'invoices': [parsed]}
-    if action in ('invoice_fetch', 'invoice_mark'):
+    if action in ('invoice_fetch', 'invoice_mark', 'invoice_imap_test'):
         from invoice_imap import handle_imap_action
 
         return handle_imap_action(action, payload)
